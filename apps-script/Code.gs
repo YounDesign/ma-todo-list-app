@@ -1,0 +1,473 @@
+/**
+ * YounDesign PKM — API Google Apps Script
+ * ---------------------------------------
+ * Ce script est attaché à ton Google Sheet (Extensions → Apps Script).
+ * Il lit/écrit les mêmes colonnes que l'app Streamlit : les deux restent compatibles.
+ *
+ * Propriétés du script à renseigner (⚙️ Paramètres du projet → Propriétés du script) :
+ *   APP_PASSWORD  (obligatoire) mot de passe de l'app
+ *   CALENDAR_ID   (optionnel)   identifiant du Google Agenda (le même que dans Streamlit)
+ *   NTFY_TOPIC    (optionnel)   topic ntfy pour les rappels sur le téléphone
+ *   APP_URL       (optionnel)   adresse de la PWA (ouverte quand on touche une notification)
+ *   SHEET_NAME    (optionnel)   nom de l'onglet (par défaut : le premier onglet)
+ *   SHEET_ID      (optionnel)   seulement si le script n'est PAS attaché au Sheet
+ *
+ * Après avoir collé ce code :
+ *   1. Exécute « testerConfiguration » une fois (autorise l'accès au Sheet, à l'Agenda, à Internet).
+ *   2. Exécute « installerRappels » une fois si tu veux les notifications ntfy.
+ *   3. Déployer → Nouveau déploiement → Application Web
+ *      (Exécuter en tant que : Moi, Accès : Tout le monde).
+ */
+
+const COLS = ['id', 'status', 'date_archive', 'image_b64', 'notif_sent', 'gros_titre', 'titre',
+  'echeance', 'contenu', 'type', 'cal_event_id', 'google_type', 'compteur_relance'];
+const TZ = 'Europe/Paris';
+const DAY_TYPE = 'Tâche (Journée)';
+const HOUR_TYPE = 'Événement (Heure)';
+const MAX_IMAGE_CHARS = 49000; // une cellule Google Sheets accepte 50 000 caractères max
+
+// ---------------------------------------------------------------------------
+// Point d'entrée HTTP
+// ---------------------------------------------------------------------------
+
+function doGet() {
+  return json_({ ok: true, app: 'YounDesign PKM API', info: "L'API fonctionne. L'app utilise des requêtes POST." });
+}
+
+function doPost(e) {
+  let req;
+  try {
+    req = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return json_({ ok: false, error: 'Requête illisible' });
+  }
+  const pwd = prop_('APP_PASSWORD');
+  if (!pwd) return json_({ ok: false, error: "APP_PASSWORD n'est pas configuré dans les propriétés du script" });
+  if (req.password !== pwd) return json_({ ok: false, code: 'auth', error: 'Mot de passe incorrect' });
+
+  try {
+    const fn = ACTIONS[req.action];
+    if (!fn) throw new Error('Action inconnue : ' + req.action);
+    return json_(Object.assign({ ok: true }, fn(req)));
+  } catch (err) {
+    console.error(err);
+    return json_({ ok: false, error: String((err && err.message) || err) });
+  }
+}
+
+const ACTIONS = {
+  ping: () => ({ now: nowStr_() }),
+
+  /** Toute la liste, sans les photos (pour que ce soit léger et rapide). */
+  list: () => withLock_(() => {
+    const t = table_();
+    ensureIds_(t);
+    const items = [];
+    t.values.forEach(r => {
+      const o = rowObj_(t, r);
+      if (!o.gros_titre && !o.titre) return;
+      items.push(public_(o));
+    });
+    return { items: items, now: nowStr_() };
+  }),
+
+  /** La photo d'un élément, chargée seulement quand on la demande. */
+  image: (req) => {
+    const t = table_();
+    const i = find_(t, req.id);
+    return { id: String(req.id), image_b64: rowObj_(t, t.values[i]).image_b64 };
+  },
+
+  /** Création (sans id) ou modification (avec id). */
+  save: (req) => withLock_(() => {
+    const t = table_();
+    const it = req.item || {};
+    const gt = String(it.gros_titre || '').trim();
+    const ti = String(it.titre || '').trim();
+    if (!gt || !ti) throw new Error('Dossier et Titre obligatoires');
+    const ech = normDate_(it.echeance);
+    const fields = {
+      gros_titre: gt,
+      titre: ti,
+      contenu: String(it.contenu || ''),
+      echeance: ech,
+      type: ech ? 'Task' : 'Note',
+      google_type: it.google_type === DAY_TYPE ? DAY_TYPE : HOUR_TYPE,
+    };
+    if (it.image_b64 !== undefined && it.image_b64 !== null) {
+      const img = String(it.image_b64);
+      if (img.length > MAX_IMAGE_CHARS) throw new Error('Photo trop lourde');
+      fields.image_b64 = img;
+    }
+
+    if (it.id) {
+      const i = find_(t, it.id);
+      const cur = rowObj_(t, t.values[i]);
+      const next = Object.assign({}, cur, fields);
+      if (cur.echeance !== next.echeance) next.notif_sent = '';
+      next.cal_event_id = syncCalendar_(next);
+      writeRow_(t, i, next);
+      return { item: public_(next) };
+    }
+
+    const next = Object.assign(blank_(), fields, {
+      id: String(nextId_(t)), status: 'En cours', compteur_relance: '0',
+    });
+    next.cal_event_id = syncCalendar_(next);
+    appendRow_(t, next);
+    return { item: public_(next) };
+  }),
+
+  complete: (req) => mutate_(req.id, o => {
+    o.status = 'Terminé';
+    o.date_archive = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  }),
+
+  restore: (req) => mutate_(req.id, o => {
+    o.status = 'En cours';
+    o.date_archive = '';
+  }),
+
+  /** Report rapide : J+n à 08:00, compteur de reports +1 (comme dans Streamlit). */
+  reschedule: (req) => mutate_(req.id, o => {
+    const days = Math.max(0, parseInt(req.days, 10) || 1);
+    const d = new Date(Date.now() + days * 86400000);
+    o.echeance = Utilities.formatDate(d, TZ, 'yyyy-MM-dd') + ' 08:00:00';
+    o.type = 'Task';
+    o.notif_sent = '';
+    o.compteur_relance = String((parseInt(parseFloat(o.compteur_relance), 10) || 0) + 1);
+  }),
+
+  delete: (req) => withLock_(() => {
+    const t = table_();
+    const i = find_(t, req.id);
+    const o = rowObj_(t, t.values[i]);
+    const calId = prop_('CALENDAR_ID');
+    if (calId && clean_(o.cal_event_id)) deleteEvent_(calId, clean_(o.cal_event_id));
+    t.sh.deleteRow(i + 2);
+    return { id: String(req.id) };
+  }),
+};
+
+function mutate_(id, change) {
+  return withLock_(() => {
+    const t = table_();
+    const i = find_(t, id);
+    const o = rowObj_(t, t.values[i]);
+    change(o);
+    o.cal_event_id = syncCalendar_(o);
+    writeRow_(t, i, o);
+    return { item: public_(o) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Google Sheet
+// ---------------------------------------------------------------------------
+
+function sheet_() {
+  const id = prop_('SHEET_ID');
+  const ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('Sheet introuvable : attache le script au Sheet ou renseigne SHEET_ID');
+  const name = prop_('SHEET_NAME');
+  const sh = name ? ss.getSheetByName(name) : ss.getSheets()[0];
+  if (!sh) throw new Error('Onglet introuvable : ' + name);
+  return { ss: ss, sh: sh };
+}
+
+function table_() {
+  const s = sheet_();
+  const sh = s.sh;
+  const lastCol = Math.max(sh.getLastColumn(), 1);
+  let headers = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+  if (headers.length === 1 && headers[0] === '') headers = [];
+  const missing = COLS.filter(c => headers.indexOf(c) === -1);
+  if (missing.length) {
+    sh.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
+    headers = headers.concat(missing);
+  }
+  const lastRow = sh.getLastRow();
+  const values = lastRow > 1 ? sh.getRange(2, 1, lastRow - 1, headers.length).getValues() : [];
+  const idx = {};
+  headers.forEach((h, i) => { if (h && idx[h] === undefined) idx[h] = i; });
+  return { sh: sh, tz: s.ss.getSpreadsheetTimeZone() || TZ, headers: headers, idx: idx, values: values };
+}
+
+function cell_(v, col, tz) {
+  if (v === null || v === undefined) return '';
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    return Utilities.formatDate(v, tz || TZ, col === 'date_archive' ? 'yyyy-MM-dd' : 'yyyy-MM-dd HH:mm:ss');
+  }
+  const s = String(v);
+  if (s === 'nan' || s === 'NaN' || s === 'None') return '';
+  if (col === 'id' && /^\d+\.0+$/.test(s)) return s.split('.')[0];
+  return s;
+}
+
+function rowObj_(t, r) {
+  const o = {};
+  COLS.forEach(c => { o[c] = cell_(r[t.idx[c]], c, t.tz); });
+  o.status = o.status.trim() || 'En cours';
+  if (o.echeance) o.echeance = normDate_(o.echeance) || o.echeance;
+  return o;
+}
+
+function public_(o) {
+  const p = {};
+  COLS.forEach(c => { if (c !== 'image_b64') p[c] = o[c] || ''; });
+  p.has_image = String(o.image_b64 || '').length > 100;
+  return p;
+}
+
+function blank_() {
+  const o = {};
+  COLS.forEach(c => { o[c] = ''; });
+  return o;
+}
+
+function writeRow_(t, i, o) {
+  const row = t.values[i].slice();
+  COLS.forEach(c => { row[t.idx[c]] = o[c] == null ? '' : String(o[c]); });
+  const rng = t.sh.getRange(i + 2, 1, 1, t.headers.length);
+  rng.setNumberFormat('@'); // texte brut : les dates restent au format AAAA-MM-JJ lisible par Streamlit
+  rng.setValues([row]);
+  t.values[i] = row;
+}
+
+function appendRow_(t, o) {
+  const row = new Array(t.headers.length).fill('');
+  COLS.forEach(c => { row[t.idx[c]] = o[c] == null ? '' : String(o[c]); });
+  t.values.push(row);
+  const rng = t.sh.getRange(t.values.length + 1, 1, 1, t.headers.length);
+  rng.setNumberFormat('@');
+  rng.setValues([row]);
+}
+
+function find_(t, id) {
+  const want = String(id);
+  const i = t.values.findIndex(r => cell_(r[t.idx.id], 'id') === want);
+  if (i === -1) throw new Error('Élément introuvable (id ' + want + '). Rafraîchis la liste.');
+  return i;
+}
+
+function nextId_(t) {
+  let max = 0;
+  t.values.forEach(r => {
+    const n = parseFloat(cell_(r[t.idx.id], 'id'));
+    if (!isNaN(n) && n > max) max = n;
+  });
+  return Math.floor(max) + 1;
+}
+
+/** Donne un id aux lignes qui n'en ont pas (lignes saisies à la main dans le Sheet). */
+function ensureIds_(t) {
+  let next = nextId_(t);
+  t.values.forEach((r, i) => {
+    const id = cell_(r[t.idx.id], 'id');
+    const hasContent = cell_(r[t.idx.gros_titre]) || cell_(r[t.idx.titre]);
+    if (!id && hasContent) {
+      const v = String(next++);
+      t.sh.getRange(i + 2, t.idx.id + 1).setNumberFormat('@').setValue(v);
+      r[t.idx.id] = v;
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Dates
+// ---------------------------------------------------------------------------
+
+/** Ramène toute date « AAAA-MM-JJ[ HH:MM[:SS]] » au format AAAA-MM-JJ HH:MM:SS. */
+function normDate_(s) {
+  const m = String(s || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (!m) return '';
+  return m[1] + '-' + m[2] + '-' + m[3] + ' ' + (m[4] || '08') + ':' + (m[5] || '00') + ':' + (m[6] || '00');
+}
+
+function parseDate_(s) {
+  const n = normDate_(s);
+  return n ? Utilities.parseDate(n, TZ, 'yyyy-MM-dd HH:mm:ss') : null;
+}
+
+function nowStr_() {
+  return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
+}
+
+// ---------------------------------------------------------------------------
+// Google Agenda (service avancé « Calendar » : mêmes identifiants d'événement que Streamlit)
+// ---------------------------------------------------------------------------
+
+function clean_(v) {
+  const s = String(v || '').trim();
+  return ['', 'nan', 'none'].indexOf(s.toLowerCase()) === -1 ? s : '';
+}
+
+function syncCalendar_(o) {
+  const calId = prop_('CALENDAR_ID');
+  const existing = clean_(o.cal_event_id);
+  if (!calId) return existing;
+
+  const wanted = o.status === 'En cours' && o.type === 'Task' && o.echeance;
+  if (!wanted) {
+    if (existing) deleteEvent_(calId, existing);
+    return '';
+  }
+  const d = parseDate_(o.echeance);
+  if (!d) return existing;
+
+  let start, end;
+  if (o.google_type === DAY_TYPE) {
+    start = { date: Utilities.formatDate(d, TZ, 'yyyy-MM-dd') };
+    end = { date: Utilities.formatDate(new Date(d.getTime() + 86400000), TZ, 'yyyy-MM-dd') };
+  } else {
+    start = { dateTime: Utilities.formatDate(d, TZ, "yyyy-MM-dd'T'HH:mm:ss"), timeZone: TZ };
+    end = { dateTime: Utilities.formatDate(new Date(d.getTime() + 30 * 60000), TZ, "yyyy-MM-dd'T'HH:mm:ss"), timeZone: TZ };
+  }
+  const body = {
+    summary: o.titre, location: o.gros_titre, description: o.contenu,
+    start: start, end: end, status: 'confirmed',
+  };
+  // Notification Google Agenda sur le téléphone :
+  // - événement à heure fixe : à l'heure pile (ou RAPPEL_MINUTES avant)
+  // - tâche « Journée » : notifications par défaut de l'agenda (réglables dans Google Agenda)
+  if (o.google_type === DAY_TYPE) {
+    body.reminders = { useDefault: true };
+  } else {
+    const minutes = Math.max(0, parseInt(prop_('RAPPEL_MINUTES'), 10) || 0);
+    body.reminders = { useDefault: false, overrides: [{ method: 'popup', minutes: minutes }] };
+  }
+  try {
+    if (existing) {
+      try {
+        return Calendar.Events.update(body, calId, existing).id;
+      } catch (e) { /* événement supprimé à la main : on en recrée un */ }
+    }
+    return Calendar.Events.insert(body, calId).id;
+  } catch (e) {
+    console.error('Agenda : ' + e);
+    return existing;
+  }
+}
+
+function deleteEvent_(calId, eventId) {
+  try { Calendar.Events.remove(calId, eventId); } catch (e) { /* déjà supprimé */ }
+}
+
+// ---------------------------------------------------------------------------
+// Rappels ntfy (déclencheur toutes les 5 minutes)
+// ---------------------------------------------------------------------------
+
+/** À exécuter UNE fois depuis l'éditeur pour activer les rappels. */
+function installerRappels() {
+  ScriptApp.getProjectTriggers()
+    .filter(tr => tr.getHandlerFunction() === 'verifierRappels')
+    .forEach(tr => ScriptApp.deleteTrigger(tr));
+  ScriptApp.newTrigger('verifierRappels').timeBased().everyMinutes(5).create();
+  console.log('Rappels activés : vérification toutes les 5 minutes.');
+}
+
+/** Envoie une notification pour chaque tâche arrivée à échéance (dans les 2 dernières heures). */
+function verifierRappels() {
+  if (!prop_('NTFY_TOPIC') && !prop_('RAPPEL_EMAIL')) return;
+  withLock_(() => {
+    const t = table_();
+    const now = Date.now();
+    t.values.forEach((r, i) => {
+      const o = rowObj_(t, r);
+      if (o.status !== 'En cours' || o.type !== 'Task' || !o.echeance || o.notif_sent) return;
+      const d = parseDate_(o.echeance);
+      if (!d) return;
+      const late = now - d.getTime();
+      if (late < 0 || late > 2 * 3600000) return;
+      const reports = parseInt(parseFloat(o.compteur_relance), 10) || 0;
+      const msg = (o.contenu ? o.contenu.slice(0, 300) + '\n' : '') + '📁 ' + o.gros_titre +
+        (reports >= 5 ? '\n🚨 Déjà ' + reports + ' reports : on s\'y met !' : '');
+      sendNtfy_(o.titre, msg, reports >= 5 ? 5 : 4);
+      sendEmail_(o.titre, msg);
+      t.sh.getRange(i + 2, t.idx.notif_sent + 1).setNumberFormat('@').setValue(nowStr_());
+    });
+  });
+}
+
+function sendNtfy_(title, message, priority) {
+  const topic = prop_('NTFY_TOPIC');
+  if (!topic) return;
+  const payload = { topic: topic, title: title, message: message, priority: priority || 3, tags: ['alarm_clock'] };
+  const url = prop_('APP_URL');
+  if (url) payload.click = url;
+  const options = {
+    method: 'post', contentType: 'application/json',
+    payload: JSON.stringify(payload), muteHttpExceptions: true,
+  };
+  // Jeton ntfy : le quota est alors celui de ton compte, pas celui des adresses IP partagées de Google
+  const token = prop_('NTFY_TOKEN');
+  if (token) options.headers = { Authorization: 'Bearer ' + token };
+  const res = UrlFetchApp.fetch('https://ntfy.sh/', options);
+  if (res.getResponseCode() !== 200) console.error('ntfy ' + res.getResponseCode() + ' : ' + res.getContentText());
+  return res.getResponseCode();
+}
+
+/** Rappel par e-mail (gratuit, 100 e-mails/jour) : la notification Gmail arrive sur le téléphone. */
+function sendEmail_(title, message) {
+  const to = prop_('RAPPEL_EMAIL');
+  if (!to) return;
+  const url = prop_('APP_URL');
+  MailApp.sendEmail({
+    to: to,
+    subject: '⏰ ' + title,
+    body: message + (url ? '\n\nOuvrir l\'app : ' + url : ''),
+    name: 'YounDesign PKM',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Test de configuration (à exécuter depuis l'éditeur)
+// ---------------------------------------------------------------------------
+
+function testerConfiguration() {
+  console.log('APP_PASSWORD : ' + (prop_('APP_PASSWORD') ? 'OK' : '❌ MANQUANT'));
+  const t = table_();
+  console.log('Sheet : ' + t.sh.getName() + ' — ' + t.values.length + ' lignes');
+  const calId = prop_('CALENDAR_ID');
+  if (calId) {
+    try {
+      Calendar.Calendars.get(calId);
+      console.log('Agenda : OK');
+    } catch (e) {
+      console.log('Agenda : ❌ ' + e);
+    }
+  } else {
+    console.log('Agenda : non configuré (CALENDAR_ID vide)');
+  }
+  if (prop_('RAPPEL_EMAIL')) {
+    sendEmail_('Test YounDesign PKM', 'Si tu lis ça, les rappels par e-mail fonctionnent ✅');
+    console.log('E-mail : test envoyé à ' + prop_('RAPPEL_EMAIL'));
+  } else {
+    console.log('E-mail : non configuré (RAPPEL_EMAIL vide)');
+  }
+  if (prop_('NTFY_TOPIC')) {
+    const code = sendNtfy_('YounDesign PKM', 'Test de notification ✅', 3);
+    console.log('ntfy : ' + (code === 200 ? 'OK' : '❌ code ' + code + ' (voir l\'erreur ci-dessus)'));
+  } else {
+    console.log('ntfy : non configuré (NTFY_TOPIC vide)');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Utilitaires
+// ---------------------------------------------------------------------------
+
+function prop_(k) {
+  const v = PropertiesService.getScriptProperties().getProperty(k);
+  return v ? String(v).trim() : '';
+}
+
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}

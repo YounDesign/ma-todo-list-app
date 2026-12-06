@@ -1,0 +1,9 @@
+{
+  "appId": "fr.youndesign.pkm",
+  "appName": "YounDesign",
+  "webDir": "www",
+  "backgroundColor": "#f4f1ec",
+  "android": {
+    "allowMixedContent": false
+  }
+}

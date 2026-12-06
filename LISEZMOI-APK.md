@@ -1,0 +1,41 @@
+# YounDesign : fabriquer l'APK avec GitHub
+
+Ce dépôt compile ton app (`pwa/`) en vrai fichier **.apk** Android grâce à GitHub Actions (gratuit).
+Rien à installer sur ton PC.
+
+## Mise en place (une seule fois)
+
+1. Sur github.com, crée un **nouveau dépôt** (public ou privé).
+2. Envoie **tout le contenu de ce dossier** dans le dépôt, **y compris le dossier caché `.github`**.
+   - Le plus simple : **GitHub Desktop** (glisse le dossier, Commit, Push).
+   - Avec le site web, « Upload files » ne prend pas toujours les dossiers cachés : vérifie que
+     `.github/workflows/build-apk.yml` apparaît bien dans le dépôt, sinon crée-le à la main
+     (Add file → Create new file → nom : `.github/workflows/build-apk.yml`, colle le contenu).
+3. Onglet **Actions** → si GitHub demande d'activer les workflows, accepte.
+4. Le build démarre tout seul au premier envoi. Sinon : **Actions → Build APK → Run workflow**.
+5. Compte 5 à 8 minutes. Quand c'est vert ✅ :
+   - Onglet **Releases** (colonne de droite de la page du dépôt) → télécharge **YounDesign.apk**.
+
+## Installer sur le téléphone
+
+1. Ouvre la page **Releases** de ton dépôt depuis le téléphone, télécharge `YounDesign.apk`.
+2. Ouvre le fichier. Android demande d'autoriser l'installation depuis ce navigateur : accepte.
+3. Lance **YounDesign**, entre l'URL `/exec` de ton Apps Script + le mot de passe.
+
+Lien qui pointe toujours vers la dernière version :
+`https://github.com/TON-PSEUDO/TON-DEPOT/releases/latest/download/YounDesign.apk`
+(ne marche que si le dépôt est **public**).
+
+## Mettre à jour l'app
+
+Modifie un fichier dans `pwa/` et envoie-le sur `main` : un nouvel APK est compilé et publié.
+Installe-le par-dessus l'ancien (les données et la connexion sont conservées, la clé de signature est fixe).
+
+## Notes
+
+- L'APK n'utilise pas le service worker : les fichiers sont déjà dans l'app, elle s'ouvre donc instantanément
+  et hors connexion. Les données, elles, viennent toujours de ton Google Sheet.
+- La clé de signature (`signing/youndesign.keystore`) est dans le dépôt : pratique pour les mises à jour,
+  suffisant pour une app perso installée à la main. Ne publie pas cette app sur le Play Store avec cette clé.
+- Tu peux continuer à héberger `pwa/` sur GitHub Pages en parallèle (Settings → Pages) : l'URL sera `.../pwa/`
+  si tu publies depuis la racine, ou garde ton ancien dépôt Pages tel quel.

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>YounDesign PKM</title>
+  <meta name="description" content="Tâches, notes et rappels YounDesign">
+  <meta name="theme-color" content="#1d1b18">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Connexion -->
+  <section id="login" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <img src="icons/icon-192.png" alt="" width="72" height="72">
+      <h1>YounDesign PKM</h1>
+      <label>Adresse de l'API (Apps Script)
+        <input id="login-api" type="url" required placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      </label>
+      <label>Mot de passe
+        <input id="login-pwd" type="password" required autocomplete="current-password">
+      </label>
+      <p id="login-error" class="error" hidden></p>
+      <button type="submit" class="btn primary">Connexion</button>
+    </form>
+  </section>
+
+  <!-- Application -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="brand">YounDesign</div>
+      <div class="search">
+        <input id="search" type="search" placeholder="🔍 Rechercher…" autocomplete="off">
+      </div>
+      <button id="btn-refresh" class="icon-btn" title="Rafraîchir" aria-label="Rafraîchir">↻</button>
+      <button id="btn-settings" class="icon-btn" title="Réglages" aria-label="Réglages">⚙︎</button>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="jour"><span class="ico">☀️</span><span class="lbl">Jour</span><b class="count"></b></button>
+      <button data-tab="semaine"><span class="ico">📅</span><span class="lbl">Semaine</span></button>
+      <button data-tab="mois"><span class="ico">📊</span><span class="lbl">Mois</span></button>
+      <button data-tab="themes"><span class="ico">📂</span><span class="lbl">Thèmes</span></button>
+      <button data-tab="notes"><span class="ico">📝</span><span class="lbl">Notes</span></button>
+      <button data-tab="archive"><span class="ico">🗄️</span><span class="lbl">Archive</span></button>
+    </nav>
+
+    <div id="sync" class="sync" hidden></div>
+    <main id="main"></main>
+
+    <button id="fab" class="fab" aria-label="Nouvelle saisie">＋</button>
+  </div>
+
+  <!-- Formulaire saisie / modification -->
+  <dialog id="form-dialog" class="sheet">
+    <form id="item-form" method="dialog">
+      <h2 id="form-title">🖊️ Saisie</h2>
+      <div class="grid2">
+        <label>Dossier
+          <input name="gros_titre" list="dl-dossiers" required autocomplete="off" placeholder="Travail, Maison…">
+        </label>
+        <label>Titre
+          <input name="titre" list="dl-titres" required autocomplete="off">
+        </label>
+      </div>
+      <datalist id="dl-dossiers"></datalist>
+      <datalist id="dl-titres"></datalist>
+      <label>Contenu / Description
+        <textarea name="contenu" rows="4"></textarea>
+      </label>
+      <div class="grid2">
+        <label>Date <small>(vide = Note)</small>
+          <input name="date" type="date">
+        </label>
+        <label>Heure
+          <input name="heure" type="time" value="08:00">
+        </label>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Type">
+        <label><input type="radio" name="google_type" value="Événement (Heure)" checked><span>⏰ Événement (Heure)</span></label>
+        <label><input type="radio" name="google_type" value="Tâche (Journée)"><span>📌 Tâche (Journée)</span></label>
+      </div>
+      <div class="photo-row">
+        <label class="btn">📷 Photo
+          <input name="photo" type="file" accept="image/*" hidden>
+        </label>
+        <span id="photo-state" class="muted"></span>
+        <button type="button" id="photo-remove" class="link" hidden>Retirer</button>
+      </div>
+      <div class="form-actions">
+        <button type="button" id="btn-delete" class="btn danger" hidden>Supprimer</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-cancel" class="btn">Annuler</button>
+        <button type="submit" class="btn primary">💾 Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Réglages -->
+  <dialog id="settings-dialog" class="sheet">
+    <h2>Réglages</h2>
+    <p class="muted small">API : <span id="set-api" class="mono"></span></p>
+    <div class="stack">
+      <button id="btn-copylink" class="btn">🔗 Copier le lien d'installation (sans mot de passe)</button>
+      <button id="btn-update" class="btn">⟳ Forcer la mise à jour de l'app</button>
+      <button id="btn-logout" class="btn danger">🚪 Déconnexion</button>
+      <button id="btn-close-settings" class="btn primary">Fermer</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
