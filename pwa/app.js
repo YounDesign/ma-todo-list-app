@@ -6,7 +6,7 @@
 
 const DAY_TYPE = 'Tâche (Journée)';
 const HOUR_TYPE = 'Événement (Heure)';
-const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', draft: 'yd_draft' };
+const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', draft: 'yd_draft', notif: 'yd_notif' };
 const MAX_IMG = 45000;
 
 // ---------- stockage local (protégé : peut échouer en navigation privée) ----------
@@ -117,7 +117,7 @@ function cardHtml(it, opts = {}) {
       <span class="card-cat">${emoji} ${esc(it.gros_titre)}</span>
       ${n > 0 ? `<span class="card-relances">⚠️ ${n} report${n > 1 ? 's' : ''}</span>` : ''}
     </div>
-    <h3>${dt ? (dayOnly ? '📌' : '⏰') : '📝'} ${esc(it.titre)}</h3>
+    <h3>${dt ? (dayOnly ? '📌' : '⏰') : '📋'} ${esc(it.titre)}</h3>
     ${it.contenu ? `<p class="card-body">${esc(it.contenu)}</p>` : ''}
     ${procra && active ? '<div class="card-procra">🚨 STOP PROCRASTINATION ! 🚨</div>' : ''}
     ${dt ? `<div class="card-date">📅 ${fmtDt(dt, dayOnly)}</div>` : ''}
@@ -128,7 +128,10 @@ function cardHtml(it, opts = {}) {
         ? `<button class="check" data-act="done">Fait</button>
            ${dt ? `<button class="btn sm" data-act="r1">⏩ Demain 08h</button>
                    <button class="btn sm" data-act="r7">+7j</button>
-                   <button class="btn sm" data-act="r30">+30j</button>` : ''}`
+                   <button class="btn sm" data-act="r30">+30j</button>
+                   <button class="btn sm" data-act="tolist" title="Enlever la date : passe en liste long terme">📋 En liste</button>`
+              : `<button class="btn sm" data-act="p1">📅 Demain</button>
+                 <button class="btn sm" data-act="p7">📅 +7j</button>`}`
         : '<button class="btn sm" data-act="restore">🔄 Restaurer</button>'}
       <span class="spacer"></span>
       ${it.has_image && !img ? '<button class="btn sm" data-act="img" title="Voir la photo">📷</button>' : ''}
@@ -188,7 +191,15 @@ function render() {
     case 'themes': html = renderThemes(list); break;
     case 'notes': {
       const notes = list.filter(it => it.status === 'En cours' && it.type === 'Note');
-      html = notes.length ? cards(notes) : empty('📝', 'Aucune note.');
+      html = reviewBanner(notes.length);
+      if (!notes.length) { html += empty('📋', 'Ta liste long terme est vide.<br>Une tâche non faite ? Touche « 📋 En liste » sur sa carte.'); break; }
+      const byFolder = {};
+      notes.forEach(it => { (byFolder[it.gros_titre] = byFolder[it.gros_titre] || []).push(it); });
+      html += Object.keys(byFolder).sort((x, y) => x.toLowerCase().localeCompare(y.toLowerCase(), 'fr')).map(gt => {
+        const { emoji } = catStyle(gt);
+        const rows = byFolder[gt].slice().sort((x, y) => String(x.titre).localeCompare(String(y.titre), 'fr'));
+        return `<h2 class="section-title">${emoji} ${esc(gt)} · ${rows.length}</h2>` + cards(rows);
+      }).join('');
       break;
     }
     case 'archive': {
@@ -201,6 +212,16 @@ function render() {
   if (!state.items.length && state.loading) html = empty('⏳', 'Chargement…');
   $('#main').innerHTML = html;
   renderSync();
+}
+
+function reviewBanner(n) {
+  const cfg = notifCfg();
+  if (cfg.review.on && cfg.review.next) {
+    const d = new Date(cfg.review.next);
+    const every = { 1: 'tous les jours', 3: 'tous les 3 jours', 7: 'chaque semaine', 14: 'toutes les 2 semaines', 30: 'chaque mois' }[cfg.review.days] || `tous les ${cfg.review.days} jours`;
+    return `<div class="banner">🔔 Revue <b>${every}</b> · prochain rappel : ${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} à ${pad(d.getHours())}:${pad(d.getMinutes())}</div>`;
+  }
+  return `<div class="banner">${n} élément${n > 1 ? 's' : ''} en attente. Active un rappel de revue dans ⚙︎ pour ne pas les oublier.</div>`;
 }
 
 function renderThemes(list) {
@@ -247,6 +268,7 @@ function renderSync() {
 // ---------- synchronisation ----------
 function saveCache() {
   store.set(KEY.cache, { items: state.items, syncedAt: state.syncedAt });
+  scheduleNotifSync();
 }
 
 async function refresh(silent) {
@@ -311,6 +333,35 @@ function reschedule(id, days) {
   }, 'reschedule', { days }, { text: `⏩ Reporté au ${days === 1 ? 'demain' : '+' + days + 'j'} 08h` });
 }
 
+/** Modifie la date d'un élément (vide = liste long terme) : écran tout de suite, serveur ensuite. */
+async function patchItem(id, echeance, msg, withUndo = true) {
+  const i = state.items.findIndex(x => String(x.id) === String(id));
+  if (i === -1 || String(id).startsWith('tmp-')) return;
+  const before = Object.assign({}, state.items[i]);
+  const payload = {
+    id: before.id, gros_titre: before.gros_titre, titre: before.titre, contenu: before.contenu,
+    echeance, google_type: before.google_type === DAY_TYPE ? DAY_TYPE : HOUR_TYPE,
+  };
+  state.items[i] = Object.assign({}, before, { echeance, type: echeance ? 'Task' : 'Note' });
+  render();
+  if (msg) toast(msg, withUndo ? () => patchItem(id, before.echeance, '↩️ Annulé', false) : undefined);
+  try {
+    const res = await api('save', { item: payload });
+    upsertLocal(res.item);
+    saveCache();
+  } catch (e) {
+    const j = state.items.findIndex(x => String(x.id) === String(id));
+    if (j !== -1) state.items[j] = before;
+    toast('⚠️ Non enregistré : ' + e.message);
+  }
+  render();
+}
+const toList = id => patchItem(id, '', '📋 Passé en liste long terme');
+function planIn(id, days) {
+  const d = addDays(startOfDay(new Date()), days);
+  patchItem(id, `${ymd(d)} 08:00:00`, `📅 Planifié ${days === 1 ? 'demain' : 'dans ' + days + ' jours'} à 08h`);
+}
+
 async function loadImage(id) {
   try {
     const res = await api('image', { id });
@@ -345,10 +396,13 @@ function openForm(item) {
   const gtype = src.google_type === DAY_TYPE ? DAY_TYPE : HOUR_TYPE;
   $$('input[name=google_type]', f).forEach(r => { r.checked = r.value === gtype; });
   updatePhotoState();
+  updateDateClear();
   fillDatalists(f.gros_titre.value);
   $('#form-dialog').showModal();
   if (!item && !f.gros_titre.value) setTimeout(() => f.gros_titre.focus(), 50);
 }
+
+function updateDateClear() { $('#date-clear').hidden = !$('#item-form').date.value; }
 
 function updatePhotoState() {
   const had = state.editing && state.editing.has_image;
@@ -494,6 +548,7 @@ function showLogin(msg) {
 }
 
 function logout(msg) {
+  { const ln = LN(); if (ln) ln.getPending().then(p => p.notifications.length && ln.cancel({ notifications: p.notifications.map(n => ({ id: n.id })) })).catch(() => {}); }
   store.del(KEY.cfg);
   store.del(KEY.cache);
   state.cfg = null;
@@ -524,6 +579,137 @@ async function onLogin(ev) {
   } finally {
     btn.disabled = false;
     btn.textContent = 'Connexion';
+  }
+}
+
+
+// ---------- notifications de l'app (APK Android : notifications locales, sans serveur) ----------
+const NOTIF_DEFAULT = { review: { on: false, days: 7, next: '' }, tasks: { on: false } };
+function notifCfg() {
+  const c = store.get(KEY.notif, {});
+  return { review: Object.assign({}, NOTIF_DEFAULT.review, c.review), tasks: Object.assign({}, NOTIF_DEFAULT.tasks, c.tasks) };
+}
+const localInput = d => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function LN() {
+  const C = window.Capacitor;
+  return (C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.LocalNotifications) || null;
+}
+
+async function notifPermission(ask) {
+  const ln = LN();
+  if (!ln) return false;
+  try {
+    let p = await ln.checkPermissions();
+    if (p.display !== 'granted' && ask) p = await ln.requestPermissions();
+    return p.display === 'granted';
+  } catch (e) { return false; }
+}
+
+let notifTimer;
+function scheduleNotifSync() {
+  if (!LN()) return;
+  clearTimeout(notifTimer);
+  notifTimer = setTimeout(syncNotifications, 2500);
+}
+
+/** Annule puis re-planifie toutes les notifications à partir des données actuelles. */
+async function syncNotifications() {
+  const ln = LN();
+  if (!ln) return;
+  const cfg = notifCfg();
+  try {
+    const pending = await ln.getPending();
+    if (pending.notifications && pending.notifications.length) {
+      await ln.cancel({ notifications: pending.notifications.map(n => ({ id: n.id })) });
+    }
+    if (!cfg.review.on && !cfg.tasks.on) return;
+    if (!(await notifPermission(false))) return;
+    const now = new Date();
+    const out = [];
+
+    if (cfg.review.on && cfg.review.next) {
+      const n = Math.max(1, cfg.review.days | 0);
+      let at = new Date(cfg.review.next);
+      if (isNaN(at)) at = new Date(now.getTime() + 3600000);
+      while (at <= now) at = addDays(at, n);
+      if (localInput(at) !== cfg.review.next) { cfg.review.next = localInput(at); store.set(KEY.notif, cfg); }
+      const notes = state.items.filter(it => it.status === 'En cours' && it.type === 'Note');
+      const sample = notes.slice(0, 3).map(it => it.titre).join(', ');
+      const body = notes.length
+        ? `${notes.length} élément${notes.length > 1 ? 's' : ''} en attente : ${sample}${notes.length > 3 ? '…' : ''}`
+        : 'Un coup d\'œil à ta liste long terme ?';
+      const count = Math.min(60, Math.ceil(90 / n));
+      for (let k = 0; k < count; k++) {
+        out.push({ id: 1 + k, title: '📋 Revue de ta liste', body, schedule: { at: addDays(at, k * n), allowWhileIdle: true }, extra: { tab: 'notes' } });
+      }
+    }
+
+    if (cfg.tasks.on) {
+      activeTasks(state.items).filter(x => x.dt > now).slice(0, 50).forEach((x, k) => {
+        out.push({
+          id: 1000 + k, title: (x.it.google_type === DAY_TYPE ? '📌 ' : '⏰ ') + x.it.titre,
+          body: `📁 ${x.it.gros_titre}` + (x.it.contenu ? '\n' + String(x.it.contenu).slice(0, 120) : ''),
+          schedule: { at: x.dt, allowWhileIdle: true }, extra: { tab: 'jour' },
+        });
+      });
+    }
+    if (out.length) await ln.schedule({ notifications: out });
+  } catch (e) { console.warn('notifications', e); }
+}
+
+function initNotifUi() {
+  const native = !!LN();
+  const cfg = notifCfg();
+  $('#nt-box').dataset.disabled = native ? '0' : '1';
+  $('#nt-info').textContent = native
+    ? 'Notifications locales : elles marchent même sans connexion, app fermée.'
+    : 'Disponible dans l\'app Android (APK). Sur Windows, utilise Google Agenda.';
+  $('#nt-review').checked = cfg.review.on;
+  $('#nt-days').value = String(cfg.review.days);
+  $('#nt-tasks').checked = cfg.tasks.on;
+  let next = cfg.review.next;
+  if (!next) { const d = addDays(startOfDay(new Date()), 1); d.setHours(9); next = localInput(d); }
+  $('#nt-next').value = next;
+}
+
+async function saveNotifUi() {
+  const cfg = {
+    review: { on: $('#nt-review').checked, days: parseInt($('#nt-days').value, 10) || 7, next: $('#nt-next').value },
+    tasks: { on: $('#nt-tasks').checked },
+  };
+  if ((cfg.review.on || cfg.tasks.on) && !(await notifPermission(true))) {
+    cfg.review.on = false; cfg.tasks.on = false;
+    $('#nt-review').checked = false; $('#nt-tasks').checked = false;
+    toast('⚠️ Autorise les notifications dans les réglages Android de l\'app');
+  }
+  store.set(KEY.notif, cfg);
+  await syncNotifications();
+  render();
+}
+
+async function testNotif() {
+  const ln = LN();
+  if (!ln) return;
+  if (!(await notifPermission(true))) { toast('⚠️ Notifications refusées par Android'); return; }
+  try {
+    await ln.schedule({ notifications: [{
+      id: 9999, title: '🔔 YounDesign', body: 'Les notifications fonctionnent ✅',
+      schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true }, extra: { tab: 'notes' },
+    }] });
+    toast('Notification dans 5 secondes… (quitte l\'app pour voir)');
+  } catch (e) { toast('⚠️ ' + e.message); }
+}
+
+function bindNotifs() {
+  ['#nt-review', '#nt-days', '#nt-next', '#nt-tasks'].forEach(s => $(s).addEventListener('change', saveNotifUi));
+  $('#btn-nt-test').addEventListener('click', testNotif);
+  const ln = LN();
+  if (ln) {
+    // toucher une notification ouvre l'onglet concerné
+    ln.addListener('localNotificationActionPerformed', ev => {
+      const tab = ev && ev.notification && ev.notification.extra && ev.notification.extra.tab;
+      if (tab && state.cfg) { state.tab = tab; store.set(KEY.tab, tab); render(); }
+    });
   }
 }
 
@@ -559,6 +745,9 @@ function bind() {
       case 'r1': reschedule(id, 1); break;
       case 'r7': reschedule(id, 7); break;
       case 'r30': reschedule(id, 30); break;
+      case 'tolist': toList(id); break;
+      case 'p1': planIn(id, 1); break;
+      case 'p7': planIn(id, 7); break;
       case 'img': loadImage(id); break;
       case 'edit': openForm(it); break;
     }
@@ -577,6 +766,8 @@ function bind() {
   const f = $('#item-form');
   f.addEventListener('submit', submitForm);
   f.addEventListener('input', saveDraft);
+  f.date.addEventListener('input', updateDateClear);
+  $('#date-clear').addEventListener('click', () => { f.date.value = ''; updateDateClear(); saveDraft(); });
   f.gros_titre.addEventListener('change', () => fillDatalists(f.gros_titre.value.trim()));
   $('#btn-cancel').addEventListener('click', () => $('#form-dialog').close());
   $('#btn-delete').addEventListener('click', deleteItem);
@@ -592,6 +783,7 @@ function bind() {
 
   $('#btn-settings').addEventListener('click', () => {
     $('#set-api').textContent = state.cfg ? state.cfg.api : '';
+    initNotifUi();
     $('#settings-dialog').showModal();
   });
   $('#btn-close-settings').addEventListener('click', () => $('#settings-dialog').close());
@@ -622,6 +814,7 @@ function bind() {
 
 // ---------- démarrage ----------
 bind();
+bindNotifs();
 if (state.cfg) showApp(); else showLogin();
 
 if ('serviceWorker' in navigator) {

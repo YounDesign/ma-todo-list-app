@@ -44,7 +44,7 @@
       <button data-tab="semaine"><span class="ico">📅</span><span class="lbl">Semaine</span></button>
       <button data-tab="mois"><span class="ico">📊</span><span class="lbl">Mois</span></button>
       <button data-tab="themes"><span class="ico">📂</span><span class="lbl">Thèmes</span></button>
-      <button data-tab="notes"><span class="ico">📝</span><span class="lbl">Notes</span></button>
+      <button data-tab="notes"><span class="ico">📋</span><span class="lbl">Liste</span></button>
       <button data-tab="archive"><span class="ico">🗄️</span><span class="lbl">Archive</span></button>
     </nav>
 
@@ -72,13 +72,14 @@
         <textarea name="contenu" rows="4"></textarea>
       </label>
       <div class="grid2">
-        <label>Date <small>(vide = Note)</small>
+        <label>Date <small>(vide = liste long terme)</small>
           <input name="date" type="date">
         </label>
         <label>Heure
           <input name="heure" type="time" value="08:00">
         </label>
       </div>
+      <button type="button" id="date-clear" class="link muted" hidden>📋 Retirer la date et passer en liste</button>
       <div class="seg" role="radiogroup" aria-label="Type">
         <label><input type="radio" name="google_type" value="Événement (Heure)" checked><span>⏰ Événement (Heure)</span></label>
         <label><input type="radio" name="google_type" value="Tâche (Journée)"><span>📌 Tâche (Journée)</span></label>
@@ -103,6 +104,27 @@
   <dialog id="settings-dialog" class="sheet">
     <h2>Réglages</h2>
     <p class="muted small">API : <span id="set-api" class="mono"></span></p>
+    <h3 class="set-title">🔔 Notifications de l'app</h3>
+    <p id="nt-info" class="muted small"></p>
+    <div id="nt-box" class="nt-box">
+      <label class="check-row"><input type="checkbox" id="nt-review"><span>Rappel de revue de ma liste long terme</span></label>
+      <div class="grid2">
+        <label>Répéter
+          <select id="nt-days">
+            <option value="1">Tous les jours</option>
+            <option value="3">Tous les 3 jours</option>
+            <option value="7">Chaque semaine</option>
+            <option value="14">Toutes les 2 semaines</option>
+            <option value="30">Chaque mois</option>
+          </select>
+        </label>
+        <label>Prochain rappel
+          <input type="datetime-local" id="nt-next">
+        </label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="nt-tasks"><span>Rappeler mes tâches à l'échéance <small>(en plus de Google Agenda)</small></span></label>
+      <button id="btn-nt-test" type="button" class="btn">🔔 Tester une notification</button>
+    </div>
     <div class="stack">
       <button id="btn-copylink" class="btn">🔗 Copier le lien d'installation (sans mot de passe)</button>
       <button id="btn-update" class="btn">⟳ Forcer la mise à jour de l'app</button>

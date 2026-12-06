@@ -39,3 +39,14 @@ Installe-le par-dessus l'ancien (les données et la connexion sont conservées, 
   suffisant pour une app perso installée à la main. Ne publie pas cette app sur le Play Store avec cette clé.
 - Tu peux continuer à héberger `pwa/` sur GitHub Pages en parallèle (Settings → Pages) : l'URL sera `.../pwa/`
   si tu publies depuis la racine, ou garde ton ancien dépôt Pages tel quel.
+
+## Liste long terme et notifications (v2)
+
+- **📋 En liste** (sur une carte datée) : enlève la date et l'heure, la tâche passe dans l'onglet **Liste**
+  et disparaît de l'Agenda. **Annuler** reste possible 5 secondes. Dans le formulaire : « Retirer la date ».
+- **Onglet Liste** : tes éléments sans date, par dossier. **📅 Demain / +7j** les replanifie en un geste.
+- **⚙︎ → Notifications** (APK uniquement) : rappel de **revue de la liste** (tous les jours, 3 jours, semaine,
+  2 semaines, mois + date/heure du prochain rappel) et, en option, rappel des tâches à l'échéance.
+  Ce sont des notifications locales : pas de serveur, elles partent même app fermée.
+  Toucher la notification ouvre l'app sur l'onglet concerné. Le bouton « Tester » vérifie que tout marche.
+- Aucune modification d'Apps Script ni de Streamlit n'est nécessaire.

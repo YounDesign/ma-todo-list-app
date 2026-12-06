@@ -249,3 +249,20 @@ dialog h2 { margin: 0 0 4px; font-size: 1.2rem; }
   .grid2 { grid-template-columns: 1fr; }
   .brand { display: none; }
 }
+
+/* ---------- Liste long terme, notifications ---------- */
+.banner {
+  background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius);
+  padding: 10px 14px; font-size: .9rem; color: var(--muted); margin-bottom: 6px;
+}
+.banner b { color: var(--ink); }
+.set-title { margin: 16px 0 4px; font-size: 1rem; }
+.nt-box { display: grid; gap: 12px; margin-top: 8px; }
+.nt-box[data-disabled="1"] { opacity: .5; pointer-events: none; }
+label.check-row { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: .95rem; }
+label.check-row input { width: 20px; height: 20px; flex: none; }
+select {
+  width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--ink); font-size: 16px;
+}
+#date-clear { justify-self: start; font-size: .85rem; }
