@@ -61,6 +61,16 @@ jobs:
           </resources>
           XML
 
+      - name: Notifications (icône + permissions Android)
+        run: |
+          RES=android/app/src/main/res
+          mkdir -p "$RES/drawable"
+          # Petite icône blanche (coche) pour la barre de notification
+          convert -size 96x96 xc:none -stroke white -strokewidth 12 \
+            -fill none -draw "stroke-linecap round stroke-linejoin round polyline 22,50 42,70 76,28" "PNG32:$RES/drawable/ic_stat.png"
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application#' "$MANIFEST"
+
       - name: Numéro de version + signature
         run: |
           cd android/app
