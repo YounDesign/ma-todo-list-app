@@ -2,7 +2,7 @@
  * Les fichiers de l'app sont servis depuis le cache puis mis à jour en arrière-plan.
  * Les appels à l'API Google ne sont jamais mis en cache ici.
  */
-const VERSION = 'yd-v2';
+const VERSION = 'yd-v3';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

@@ -98,7 +98,7 @@ textarea { resize: vertical; min-height: 96px; }
 /* ---------- Onglets : barre en bas sur mobile ---------- */
 .tabs {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(6, 1fr);
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(66px, 1fr); overflow-x: auto; scrollbar-width: none;
   height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
   background: var(--surface); border-top: 1px solid var(--line);
 }
@@ -266,3 +266,9 @@ select {
   background: var(--bg); color: var(--ink); font-size: 16px;
 }
 #date-clear { justify-self: start; font-size: .85rem; }
+
+.tabs .count.warn { background: var(--procra); }
+.quick { display: flex; gap: 8px; padding: 8px 16px 0; max-width: 1200px; margin: 0 auto; }
+.quick[hidden] { display: none; }
+.quick input { flex: 1; background: var(--surface); }
+.banner.alert { border: 2px solid var(--procra); background: var(--procra-bg); color: var(--ink); }

@@ -20,7 +20,9 @@
  */
 
 const COLS = ['id', 'status', 'date_archive', 'image_b64', 'notif_sent', 'gros_titre', 'titre',
-  'echeance', 'contenu', 'type', 'cal_event_id', 'google_type', 'compteur_relance'];
+  'echeance', 'contenu', 'type', 'cal_event_id', 'google_type', 'compteur_relance',
+  'liste', 'cree_le']; // liste : '' (note) | 'long' (liste long terme) | 'jour' (note du jour)
+const LISTES = ['long', 'jour'];
 const TZ = 'Europe/Paris';
 const DAY_TYPE = 'Tâche (Journée)';
 const HOUR_TYPE = 'Événement (Heure)';
@@ -94,6 +96,8 @@ const ACTIONS = {
       type: ech ? 'Task' : 'Note',
       google_type: it.google_type === DAY_TYPE ? DAY_TYPE : HOUR_TYPE,
     };
+    if (ech) fields.liste = ''; // une tâche datée n'est dans aucune liste
+    else if (it.liste !== undefined) fields.liste = LISTES.indexOf(it.liste) !== -1 ? it.liste : '';
     if (it.image_b64 !== undefined && it.image_b64 !== null) {
       const img = String(it.image_b64);
       if (img.length > MAX_IMAGE_CHARS) throw new Error('Photo trop lourde');
@@ -105,13 +109,14 @@ const ACTIONS = {
       const cur = rowObj_(t, t.values[i]);
       const next = Object.assign({}, cur, fields);
       if (cur.echeance !== next.echeance) next.notif_sent = '';
+      if (next.liste === 'jour' && !next.cree_le) next.cree_le = nowStr_();
       next.cal_event_id = syncCalendar_(next);
       writeRow_(t, i, next);
       return { item: public_(next) };
     }
 
     const next = Object.assign(blank_(), fields, {
-      id: String(nextId_(t)), status: 'En cours', compteur_relance: '0',
+      id: String(nextId_(t)), status: 'En cours', compteur_relance: '0', cree_le: nowStr_(),
     });
     next.cal_event_id = syncCalendar_(next);
     appendRow_(t, next);

@@ -44,11 +44,17 @@
       <button data-tab="semaine"><span class="ico">📅</span><span class="lbl">Semaine</span></button>
       <button data-tab="mois"><span class="ico">📊</span><span class="lbl">Mois</span></button>
       <button data-tab="themes"><span class="ico">📂</span><span class="lbl">Thèmes</span></button>
-      <button data-tab="notes"><span class="ico">📋</span><span class="lbl">Liste</span></button>
+      <button data-tab="notes"><span class="ico">📝</span><span class="lbl">Notes</span></button>
+      <button data-tab="long"><span class="ico">📋</span><span class="lbl">Long terme</span><b class="count"></b></button>
       <button data-tab="archive"><span class="ico">🗄️</span><span class="lbl">Archive</span></button>
+      <button data-tab="daynotes"><span class="ico">🗒️</span><span class="lbl">Notes du jour</span><b class="count warn"></b></button>
     </nav>
 
     <div id="sync" class="sync" hidden></div>
+    <form id="quick-form" class="quick" hidden autocomplete="off">
+      <input id="quick-text" placeholder="🗒️ Noter vite : une idée, un truc à ne pas oublier…" maxlength="500">
+      <button type="submit" class="btn primary" aria-label="Ajouter">＋</button>
+    </form>
     <main id="main"></main>
 
     <button id="fab" class="fab" aria-label="Nouvelle saisie">＋</button>
@@ -72,14 +78,21 @@
         <textarea name="contenu" rows="4"></textarea>
       </label>
       <div class="grid2">
-        <label>Date <small>(vide = liste long terme)</small>
+        <label>Date <small>(vide = note)</small>
           <input name="date" type="date">
         </label>
         <label>Heure
           <input name="heure" type="time" value="08:00">
         </label>
       </div>
-      <button type="button" id="date-clear" class="link muted" hidden>📋 Retirer la date et passer en liste</button>
+      <label>Rangement <small>(si pas de date)</small>
+        <select name="liste">
+          <option value="">📝 Note</option>
+          <option value="long">📋 Liste long terme</option>
+          <option value="jour">🗒️ Note du jour (à trier ce soir)</option>
+        </select>
+      </label>
+      <button type="button" id="date-clear" class="link muted" hidden>📋 Retirer la date</button>
       <div class="seg" role="radiogroup" aria-label="Type">
         <label><input type="radio" name="google_type" value="Événement (Heure)" checked><span>⏰ Événement (Heure)</span></label>
         <label><input type="radio" name="google_type" value="Tâche (Journée)"><span>📌 Tâche (Journée)</span></label>
@@ -120,6 +133,12 @@
         </label>
         <label>Prochain rappel
           <input type="datetime-local" id="nt-next">
+        </label>
+      </div>
+      <div class="grid2">
+        <label class="check-row"><input type="checkbox" id="nt-clean"><span>Ménage des notes du jour</span></label>
+        <label>à
+          <input type="time" id="nt-clean-at" value="20:00">
         </label>
       </div>
       <label class="check-row"><input type="checkbox" id="nt-tasks"><span>Rappeler mes tâches à l'échéance <small>(en plus de Google Agenda)</small></span></label>

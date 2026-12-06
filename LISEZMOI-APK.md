@@ -42,7 +42,7 @@ Installe-le par-dessus l'ancien (les données et la connexion sont conservées, 
 
 ## Liste long terme et notifications (v2)
 
-- **📋 En liste** (sur une carte datée) : enlève la date et l'heure, la tâche passe dans l'onglet **Liste**
+- **📋 Long terme** (sur une carte datée) : enlève la date et l'heure, la tâche passe dans l'onglet **Long terme**
   et disparaît de l'Agenda. **Annuler** reste possible 5 secondes. Dans le formulaire : « Retirer la date ».
 - **Onglet Liste** : tes éléments sans date, par dossier. **📅 Demain / +7j** les replanifie en un geste.
 - **⚙︎ → Notifications** (APK uniquement) : rappel de **revue de la liste** (tous les jours, 3 jours, semaine,
@@ -50,3 +50,15 @@ Installe-le par-dessus l'ancien (les données et la connexion sont conservées, 
   Ce sont des notifications locales : pas de serveur, elles partent même app fermée.
   Toucher la notification ouvre l'app sur l'onglet concerné. Le bouton « Tester » vérifie que tout marche.
 - Aucune modification d'Apps Script ni de Streamlit n'est nécessaire.
+
+## Long terme + Notes du jour (v3)
+
+**⚠️ À faire une fois : mettre à jour Apps Script** (deux colonnes `liste` et `cree_le` sont ajoutées au Sheet toutes seules).
+Remplace `Code.gs` par `apps-script/Code.gs`, puis **Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version → Déployer**.
+
+- Onglet **Long terme** : les tâches non faites que tu mets de côté (bouton **📋 Long terme**). Le rappel de revue (⚙︎) porte sur cet onglet.
+- Onglet **Notes** : les notes sans date, comme avant.
+- Dernier onglet **Notes du jour** : barre de saisie rapide en haut. Une note par ligne, rien à remplir d'autre.
+  À l'heure du ménage (20:00 par défaut, réglable dans ⚙︎), une **bulle orange** apparaît sur l'onglet et,
+  dans l'APK, une **notification** est envoyée. Pour chaque note : 📅 planifier, 📋 long terme, 📝 garder, ✓ fait ou 🗑️.
+  Les notes oubliées d'un jour précédent gardent la bulle allumée.
