@@ -77,3 +77,12 @@ Deux onglets sont créés tout seuls dans ton Sheet : **Journal** et **Mails**.
   sinon l'adresse du compte Google). Pour écrire à quelqu'un d'autre, ajoute son adresse dans la propriété `MAIL_ALLOWED`.
 - **📴 Hors connexion** : chaque modification est gardée sur l'appareil puis envoyée dès que le réseau revient
   (bandeau « ⏳ N modifications en attente »). Un envoi coupé en plein milieu n'est jamais fait en double.
+
+## v5
+
+- Ordre des onglets : Notes du jour, Jour, Semaine, Journal, Notes, Mois, Thèmes, Long terme, Archive.
+  Sur grand écran (bureau), l'app s'ouvre sur « Notes du jour ». Une notification ouvre l'onglet concerné.
+- Journal : 3 critères en plus (stress, précipitation, charge de travail), colorés à l'envers (vert = calme).
+- Si Apps Script n'est pas à jour, un bandeau orange le dit, et **tes modifications restent en attente** (rien n'est jeté).
+- E-mails : ⚙︎ → « 📨 Envoyer un e-mail de test », ou exécute `testerMail` dans l'éditeur Apps Script
+  (le journal affiche l'adresse utilisée). Pas de message : regarde les Spams et la propriété `RAPPEL_EMAIL`.

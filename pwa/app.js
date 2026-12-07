@@ -9,6 +9,7 @@ const HOUR_TYPE = 'Événement (Heure)';
 const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', draft: 'yd_draft', notif: 'yd_notif', outbox: 'yd_outbox' };
 const MAX_IMG = 45000;
 const DAILY = 'Notes du jour';
+const SERVER_VERSION = 5; // numéro attendu dans Code.gs (const VERSION)
 
 // ---------- stockage local (protégé : peut échouer en navigation privée) ----------
 const store = {
@@ -22,6 +23,7 @@ const state = {
   items: [],
   journal: [],
   mails: [],
+  serverVersion: null,
   syncedAt: null,
   tab: store.get(KEY.tab, 'jour'),
   search: '',
@@ -339,6 +341,11 @@ function renderSync() {
   $('#btn-refresh').classList.toggle('spin', state.loading);
   const pending = OUTBOX.get().length;
   el.dataset.pending = pending ? '1' : '0';
+  if (state.serverVersion !== null && state.serverVersion < SERVER_VERSION) {
+    el.textContent = `⚠️ Apps Script pas à jour${pending ? ` (${pending} modification${pending > 1 ? 's' : ''} gardée${pending > 1 ? 's' : ''} sur l'appareil)` : ''} : Déployer → Gérer les déploiements → ✏️ → Nouvelle version`;
+    el.hidden = false;
+    return;
+  }
   if (pending) {
     el.textContent = `⏳ ${pending} modification${pending > 1 ? 's' : ''} en attente d'envoi (touche pour réessayer)`;
     el.hidden = false;
@@ -427,7 +434,7 @@ function applyResult(op, res, rest) {
       if (i !== -1) state.journal[i] = res.entry;
     }
   } else if (op.action === 'mail_send') {
-    toast(`✉️ E-mail envoyé à ${res.sent}`);
+    toast(`✉️ Envoyé à ${res.sent}${res.quota !== undefined ? ` (il reste ${res.quota} envois aujourd'hui)` : ''}. Pas reçu ? Regarde les Spams.`);
   }
 }
 
@@ -448,10 +455,12 @@ async function flushOutbox() {
         res = await api(op.action, Object.assign({ opId: op.opId }, op.data));
       } catch (e) {
         q = OUTBOX.get();
-        if (e.network || e.code === 'auth') {
+        const outdated = /^Action inconnue/.test(e.message);
+        if (e.network || e.code === 'auth' || outdated) {
           if (q[0]) q[0].sending = false;
           OUTBOX.set(q);
           if (e.code === 'auth') toast('🔒 Mot de passe changé : reconnecte-toi (tes modifications sont gardées)');
+          if (outdated) { state.serverVersion = 0; toast('⚠️ Apps Script pas à jour : redéploie la dernière version (tes modifications sont gardées)'); }
           break;
         }
         OUTBOX.set(q.slice(1));              // refus du serveur : inutile de réessayer
@@ -485,6 +494,7 @@ async function refresh(silent) {
     }
     const res = await api('list');
     state.items = res.items;
+    state.serverVersion = res.version || 0;
     if (res.journal) state.journal = res.journal;
     if (res.mails) state.mails = res.mails;
     state.syncedAt = Date.now();
@@ -958,13 +968,20 @@ function bindNotifs() {
 
 // ---------- journal du soir ----------
 const SCALES = {
-  humeur: { emo: ['😣', '😕', '😐', '🙂', '😄'], txt: ['Très mauvaise', 'Mauvaise', 'Moyenne', 'Bonne', 'Excellente'] },
-  fatigue: { emo: ['😵', '🥱', '😐', '🙂', '⚡'], txt: ['Épuisé', 'Très fatigué', 'Moyen', 'Reposé', 'En pleine forme'] },
-  lever: { emo: ['😫', '😩', '😐', '🙂', '🌞'], txt: ['Très dur', 'Dur', 'Moyen', 'Facile', 'Très facile'] },
+  humeur: { emo: ['😣', '😕', '😐', '🙂', '😄'], txt: ['Très mauvaise', 'Mauvaise', 'Moyenne', 'Bonne', 'Excellente'], label: 'Humeur' },
+  fatigue: { emo: ['😵', '🥱', '😐', '🙂', '⚡'], txt: ['Épuisé', 'Très fatigué', 'Moyen', 'Reposé', 'En pleine forme'], label: 'Énergie' },
+  lever: { emo: ['😫', '😩', '😐', '🙂', '🌞'], txt: ['Très dur', 'Dur', 'Moyen', 'Facile', 'Très facile'], label: 'Lever' },
+  // ici « plus haut = plus intense » : les couleurs sont inversées (vert = calme)
+  stress: { emo: ['😌', '🙂', '😐', '😟', '🤯'], txt: ['Aucun', 'Léger', 'Moyen', 'Fort', 'Très fort'], label: 'Stress', inv: true },
+  precipitation: { emo: ['🐢', '🚶', '🏃', '💨', '🌪️'], txt: ['Très tranquille', 'Posé', 'Soutenu', 'Course', 'Course folle'], label: 'Rythme', inv: true },
+  travail: { emo: ['🛋️', '📄', '💼', '📚', '🏔️'], txt: ['Aucune', 'Légère', 'Normale', 'Chargée', 'Énorme'], label: 'Travail', inv: true },
 };
+const SKEYS = Object.keys(SCALES);
+const heatColor = (k, v) => (SCALES[k].inv ? HEAT[5 - v] : HEAT[v - 1]);
 const HEAT = ['#d9534f', '#e8963c', '#e6c84a', '#9cc55a', '#4caf6f'];
 const JTIMES = ['coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit'];
-const jv = { humeur: 0, fatigue: 0, lever: 0 };
+const jv = {};
+SKEYS.forEach(k => { jv[k] = 0; });
 const jEntry = date => state.journal.find(x => x.date === date);
 const emo = (k, v) => (+v >= 1 && +v <= 5 ? SCALES[k].emo[v - 1] : '·');
 
@@ -980,7 +997,7 @@ function gap(from, to) {
 }
 const fmtGap = d => (d === null ? '' : d === 0 ? 'pile à l\'heure' : (d > 0 ? '+' : '−') + (Math.abs(d) >= 60 ? `${Math.floor(Math.abs(d) / 60)}h${pad(Math.abs(d) % 60)}` : `${Math.abs(d)} min`));
 const fmtDur = d => (d === null || d < 0 ? '' : `${Math.floor(d / 60)}h${pad(d % 60)}`);
-const jDone = e => e && (e.humeur || e.fatigue || e.lever || e.commentaire);
+const jDone = e => e && (SKEYS.some(k => e[k]) || e.commentaire);
 
 function journalDue() {
   if (jDone(jEntry(ymd(new Date())))) return false;
@@ -1003,7 +1020,7 @@ function renderJournal() {
   for (let k = 29; k >= 0; k--) days.push(ymd(addDays(startOfDay(new Date()), -k)));
   const strip = key => `<div class="heat">${days.map(d => {
     const v = +((jEntry(d) || {})[key]) || 0;
-    return `<i style="${v ? 'background:' + HEAT[v - 1] : ''}" title="${d}${v ? ' : ' + SCALES[key].txt[v - 1] : ''}"></i>`;
+    return `<i style="${v ? 'background:' + heatColor(key, v) : ''}" title="${d}${v ? ' : ' + SCALES[key].txt[v - 1] : ''}"></i>`;
   }).join('')}</div>`;
   const last7 = days.slice(-7).map(jEntry).filter(Boolean);
   const avg = key => { const v = last7.map(e => +e[key]).filter(Boolean); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : 0; };
@@ -1012,7 +1029,7 @@ function renderJournal() {
   const out = avgGap('reveil', 'sortie_lit');
   const late = avgGap('coucher_prevu', 'coucher_reel');
   html += `<div class="jstats">
-    ${stat('humeur', 'Humeur')}${stat('fatigue', 'Énergie')}${stat('lever', 'Lever')}
+    ${SKEYS.map(k => stat(k, SCALES[k].label)).join('')}
     <div class="muted small">30 derniers jours · moyennes sur 7 jours${out !== null ? ` · sortie du lit : ${fmtGap(out)} après le réveil` : ''}${late !== null ? ` · coucher : ${fmtGap(late)} vs prévu` : ''}</div>
   </div>`;
   const rows = state.journal.filter(e => e.date).slice(0, 60);
@@ -1025,6 +1042,7 @@ function renderJournal() {
     const meta = [bed[0], sleep && `😴 ${sleep}`, wake].filter(Boolean).join(' · ');
     return `<article class="card jrow" data-jopen="${esc(e.date)}">
       <div class="jhead"><b>${esc(dayLabel(d))}</b><span class="jemo" title="Humeur · énergie · lever">${emo('humeur', e.humeur)} ${emo('fatigue', e.fatigue)} ${emo('lever', e.lever)}</span></div>
+      <div class="small muted" title="Stress · rythme · travail">😰 ${emo('stress', e.stress)} · 🏃 ${emo('precipitation', e.precipitation)} · 💼 ${emo('travail', e.travail)}</div>
       ${meta ? `<div class="muted small">${esc(meta)}</div>` : ''}
       ${e.commentaire ? `<p>${esc(e.commentaire)}</p>` : ''}
     </article>`;
@@ -1046,7 +1064,7 @@ function loadJournalForm(date) {
   const prev = state.journal.find(x => x.date !== date && (x.coucher_prevu || x.reveil)) || {};
   JTIMES.forEach(k => { f[k].value = e ? (e[k] || '') : (k === 'coucher_prevu' || k === 'reveil' ? prev[k] || '' : ''); });
   f.commentaire.value = e ? e.commentaire || '' : '';
-  ['humeur', 'fatigue', 'lever'].forEach(k => { jv[k] = e ? +e[k] || 0 : 0; });
+  SKEYS.forEach(k => { jv[k] = e ? +e[k] || 0 : 0; });
   $('#journal-delete').hidden = !e;
   paintScales();
 }
@@ -1059,7 +1077,8 @@ function openJournal(date) {
 function submitJournal(ev) {
   ev.preventDefault();
   const f = $('#journal-form');
-  const entry = { date: f.date.value, humeur: jv.humeur || '', fatigue: jv.fatigue || '', lever: jv.lever || '', commentaire: f.commentaire.value.trim() };
+  const entry = { date: f.date.value, commentaire: f.commentaire.value.trim() };
+  SKEYS.forEach(k => { entry[k] = jv[k] || ''; });
   JTIMES.forEach(k => { entry[k] = f[k].value || ''; });
   if (!entry.date) return;
   if (!jDone(entry) && !JTIMES.some(k => entry[k])) { toast('⚠️ Rien à enregistrer'); return; }
@@ -1179,6 +1198,11 @@ function bindJournalMail() {
   });
   $('#mail-close').addEventListener('click', () => $('#mail-dialog').close());
   $('#mail-manage').addEventListener('click', () => { $('#mail-dialog').close(); openTpl(); });
+  $('#btn-mailtest').addEventListener('click', () => {
+    queueWrite('mail_send', { to: 'moi', subject: '✅ Test YounDesign', body: 'Si tu lis ceci, les e-mails de l\'app fonctionnent.' });
+    $('#settings-dialog').close();
+    toast(navigator.onLine === false ? savedMsg('') : '📨 Envoi du test…');
+  });
   $('#btn-mailtpl').addEventListener('click', () => { $('#settings-dialog').close(); openTpl(); });
   $('#tpl-close').addEventListener('click', () => $('#mailtpl-dialog').close());
   $('#tpl-examples').addEventListener('click', () => {
@@ -1333,6 +1357,8 @@ function bind() {
 bind();
 bindJournalMail();
 bindNotifs();
+// Sur grand écran (bureau), l'app s'ouvre sur « Notes du jour ». Une notification (APK) choisit elle-même son onglet.
+if (matchMedia('(min-width: 900px)').matches) { state.tab = 'daynotes'; store.set(KEY.tab, 'daynotes'); }
 if (state.cfg) showApp(); else showLogin();
 
 if ('serviceWorker' in navigator) {

@@ -40,15 +40,15 @@
     </header>
 
     <nav class="tabs" id="tabs">
+      <button data-tab="daynotes"><span class="ico">🗒️</span><span class="lbl">Notes du jour</span><b class="count warn"></b></button>
       <button data-tab="jour"><span class="ico">☀️</span><span class="lbl">Jour</span><b class="count"></b></button>
       <button data-tab="semaine"><span class="ico">📅</span><span class="lbl">Semaine</span></button>
+      <button data-tab="journal"><span class="ico">🌙</span><span class="lbl">Journal</span><b class="count warn"></b></button>
+      <button data-tab="notes"><span class="ico">📝</span><span class="lbl">Notes</span></button>
       <button data-tab="mois"><span class="ico">📊</span><span class="lbl">Mois</span></button>
       <button data-tab="themes"><span class="ico">📂</span><span class="lbl">Thèmes</span></button>
-      <button data-tab="notes"><span class="ico">📝</span><span class="lbl">Notes</span></button>
-      <button data-tab="long"><span class="ico">📋</span><span class="lbl">Long terme</span><b class="count"></b></button>
+      <button data-tab="long"><span class="ico">📋</span><span class="lbl">Long terme</span></button>
       <button data-tab="archive"><span class="ico">🗄️</span><span class="lbl">Archive</span></button>
-      <button data-tab="daynotes"><span class="ico">🗒️</span><span class="lbl">Notes du jour</span><b class="count warn"></b></button>
-      <button data-tab="journal"><span class="ico">🌙</span><span class="lbl">Journal</span><b class="count warn"></b></button>
     </nav>
 
     <div id="sync" class="sync" hidden></div>
@@ -152,6 +152,7 @@
       <button id="btn-nt-test" type="button" class="btn">🔔 Tester une notification</button>
     </div>
     <div class="stack">
+      <button id="btn-mailtest" class="btn">📨 Envoyer un e-mail de test</button>
       <button id="btn-mailtpl" class="btn">✉️ Mes modèles d'e-mails</button>
       <button id="btn-copylink" class="btn">🔗 Copier le lien d'installation (sans mot de passe)</button>
       <button id="btn-update" class="btn">⟳ Forcer la mise à jour de l'app</button>
@@ -168,6 +169,9 @@
       <div class="scale" data-key="humeur"><span class="scale-title">Humeur de la journée</span><div class="scale-row"></div><small class="scale-label muted"></small></div>
       <div class="scale" data-key="fatigue"><span class="scale-title">Énergie / fatigue</span><div class="scale-row"></div><small class="scale-label muted"></small></div>
       <div class="scale" data-key="lever"><span class="scale-title">Lever ce matin</span><div class="scale-row"></div><small class="scale-label muted"></small></div>
+      <div class="scale" data-key="stress"><span class="scale-title">Niveau de stress</span><div class="scale-row"></div><small class="scale-label muted"></small></div>
+      <div class="scale" data-key="precipitation"><span class="scale-title">Précipitation (journée à courir)</span><div class="scale-row"></div><small class="scale-label muted"></small></div>
+      <div class="scale" data-key="travail"><span class="scale-title">Charge de travail</span><div class="scale-row"></div><small class="scale-label muted"></small></div>
       <p class="muted small" style="margin:4px 0 0">Nuit dernière et ce matin</p>
       <div class="grid2">
         <label>🛏️ Coucher prévu <input type="time" name="coucher_prevu"></label>

@@ -25,6 +25,7 @@ const COLS = ['id', 'status', 'date_archive', 'image_b64', 'notif_sent', 'gros_t
   'echeance', 'contenu', 'type', 'cal_event_id', 'google_type', 'compteur_relance',
   'liste', 'cree_le']; // liste : '' (note) | 'long' (liste long terme) | 'jour' (note du jour)
 const LISTES = ['long', 'jour'];
+const VERSION = 5; // l'app compare ce numéro pour t'avertir si Apps Script n'est pas à jour
 const TZ = 'Europe/Paris';
 const DAY_TYPE = 'Tâche (Journée)';
 const HOUR_TYPE = 'Événement (Heure)';
@@ -69,7 +70,7 @@ function doPost(e) {
 }
 
 const ACTIONS = {
-  ping: () => ({ now: nowStr_() }),
+  ping: () => ({ now: nowStr_(), version: VERSION }),
 
   /** Toute la liste, sans les photos (pour que ce soit léger et rapide). */
   list: () => withLock_(() => {
@@ -81,7 +82,7 @@ const ACTIONS = {
       if (!o.gros_titre && !o.titre) return;
       items.push(public_(o));
     });
-    return { items: items, journal: journalRows_(), mails: mailRows_(), now: nowStr_() };
+    return { items: items, journal: journalRows_(), mails: mailRows_(), version: VERSION, now: nowStr_() };
   }),
 
   /** La photo d'un élément, chargée seulement quand on la demande. */
@@ -161,7 +162,7 @@ const ACTIONS = {
     const date = String(e.date || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Date invalide');
     const o = { date: date, maj: nowStr_() };
-    ['humeur', 'fatigue', 'lever'].forEach(k => {
+    ['humeur', 'fatigue', 'lever', 'stress', 'precipitation', 'travail'].forEach(k => {
       const n = parseInt(e[k], 10);
       o[k] = n >= 1 && n <= 5 ? String(n) : '';
     });
@@ -208,8 +209,8 @@ const ACTIONS = {
       throw new Error('Destinataire non autorisé : ajoute-le dans la propriété MAIL_ALLOWED');
     }
     const subject = String(req.subject || '(sans objet)').slice(0, 300);
-    MailApp.sendEmail({ to: to, subject: subject, body: String(req.body || ''), name: 'YounDesign' });
-    return { sent: to };
+    MailApp.sendEmail({ to: to, subject: subject, body: String(req.body || '').trim() || '(message vide)', name: 'YounDesign' });
+    return { sent: to, quota: MailApp.getRemainingDailyQuota() };
   },
 
   delete: (req) => withLock_(() => {
@@ -371,7 +372,8 @@ function nowStr_() {
 // Onglets annexes : Journal, Mails
 // ---------------------------------------------------------------------------
 
-const JOURNAL_COLS = ['date', 'humeur', 'fatigue', 'lever', 'coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'commentaire', 'maj'];
+// Les nouvelles colonnes se rajoutent À LA FIN (les anciennes lignes restent valides).
+const JOURNAL_COLS = ['date', 'humeur', 'fatigue', 'lever', 'coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'commentaire', 'maj', 'stress', 'precipitation', 'travail'];
 const JOURNAL_FMT = { date: 'yyyy-MM-dd', coucher_prevu: 'HH:mm', coucher_reel: 'HH:mm', reveil: 'HH:mm', sortie_lit: 'HH:mm', maj: 'yyyy-MM-dd HH:mm:ss' };
 const MAIL_COLS = ['id', 'nom', 'to', 'sujet', 'corps'];
 
@@ -380,26 +382,35 @@ function auxTable_(name, cols, fmts) {
   let sh = ss.getSheetByName(name);
   if (!sh) sh = ss.insertSheet(name);
   if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+  let headers = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(h => String(h).trim());
+  const missing = cols.filter(c => headers.indexOf(c) === -1);
+  if (missing.length) {
+    sh.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
+    headers = headers.concat(missing);
+  }
+  const idx = {};
+  headers.forEach((h, i) => { if (h && idx[h] === undefined) idx[h] = i; });
   const last = sh.getLastRow();
-  const raw = last > 1 ? sh.getRange(2, 1, last - 1, cols.length).getValues() : [];
+  const raw = last > 1 ? sh.getRange(2, 1, last - 1, headers.length).getValues() : [];
   const rows = raw.map(r => {
     const o = {};
-    cols.forEach((c, i) => {
-      const v = r[i];
+    cols.forEach(c => {
+      const v = r[idx[c]];
       o[c] = Object.prototype.toString.call(v) === '[object Date]'
-        ? Utilities.formatDate(v, TZ, fmts[c] || 'yyyy-MM-dd HH:mm:ss')
+        ? Utilities.formatDate(v, TZ, (fmts && fmts[c]) || 'yyyy-MM-dd HH:mm:ss')
         : (v === null || v === undefined ? '' : String(v));
     });
     return o;
   });
-  return { sh: sh, cols: cols, rows: rows };
+  return { sh: sh, cols: cols, headers: headers, idx: idx, raw: raw, rows: rows };
 }
 
 function auxUpsert_(a, key, o) {
   const i = a.rows.findIndex(r => r[key] === o[key]);
-  const row = a.cols.map(c => (o[c] == null ? '' : String(o[c])));
+  const row = i === -1 ? new Array(a.headers.length).fill('') : a.raw[i].slice();
+  a.cols.forEach(c => { row[a.idx[c]] = o[c] == null ? '' : String(o[c]); });
   const rowNum = i === -1 ? Math.max(a.sh.getLastRow(), 1) + 1 : i + 2;
-  const rng = a.sh.getRange(rowNum, 1, 1, a.cols.length);
+  const rng = a.sh.getRange(rowNum, 1, 1, a.headers.length);
   rng.setNumberFormat('@');
   rng.setValues([row]);
 }
@@ -552,6 +563,15 @@ function sendEmail_(title, message) {
 // ---------------------------------------------------------------------------
 // Test de configuration (à exécuter depuis l'éditeur)
 // ---------------------------------------------------------------------------
+
+/** À exécuter depuis l'éditeur : envoie un e-mail de test et affiche l'adresse utilisée. */
+function testerMail() {
+  const to = ownEmail_();
+  if (!to) throw new Error("Adresse introuvable : renseigne RAPPEL_EMAIL dans les propriétés du script");
+  MailApp.sendEmail({ to: to, subject: '✅ Test YounDesign', body: 'Si tu lis ceci, les e-mails fonctionnent.', name: 'YounDesign' });
+  console.log('E-mail envoyé à : ' + to + ' | envois restants aujourd\'hui : ' + MailApp.getRemainingDailyQuota());
+  console.log('Pas de message ? Regarde dans les Spams, et vérifie que cette adresse est bien la tienne.');
+}
 
 function testerConfiguration() {
   console.log('APP_PASSWORD : ' + (prop_('APP_PASSWORD') ? 'OK' : '❌ MANQUANT'));
