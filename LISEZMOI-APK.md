@@ -62,3 +62,18 @@ Remplace `Code.gs` par `apps-script/Code.gs`, puis **Déployer → Gérer les d�
   À l'heure du ménage (20:00 par défaut, réglable dans ⚙︎), une **bulle orange** apparaît sur l'onglet et,
   dans l'APK, une **notification** est envoyée. Pour chaque note : 📅 planifier, 📋 long terme, 📝 garder, ✓ fait ou 🗑️.
   Les notes oubliées d'un jour précédent gardent la bulle allumée.
+
+## Journal du soir, e-mails, hors connexion (v4)
+
+**⚠️ Mets à jour Apps Script** (nouveau `Code.gs`, puis Déployer → Gérer les déploiements → ✏️ → Nouvelle version).
+Deux onglets sont créés tout seuls dans ton Sheet : **Journal** et **Mails**.
+
+- **🌙 Journal** : tous les soirs, humeur, énergie et lever en émojis, heures de coucher (prévue / réelle), réveil sonné
+  et sortie du lit, plus un commentaire. L'heure du rappel se règle dans ⚙︎ (21:00 par défaut) : bulle sur l'onglet
+  et notification (APK) tant que la journée n'est pas remplie. Touche un jour de l'historique pour le corriger.
+  Les heures de coucher / réveil / sortie concernent la **nuit dernière et ce matin**.
+- **✉️ E-mails** : bouton ✉️ sur chaque carte, avec des modèles préenregistrés (⚙︎ → Mes modèles d'e-mails).
+  Variables : `{titre}` `{contenu}` `{dossier}` `{date}`. Destinataire « moi » = ton adresse (propriété `RAPPEL_EMAIL`,
+  sinon l'adresse du compte Google). Pour écrire à quelqu'un d'autre, ajoute son adresse dans la propriété `MAIL_ALLOWED`.
+- **📴 Hors connexion** : chaque modification est gardée sur l'appareil puis envoyée dès que le réseau revient
+  (bandeau « ⏳ N modifications en attente »). Un envoi coupé en plein milieu n'est jamais fait en double.

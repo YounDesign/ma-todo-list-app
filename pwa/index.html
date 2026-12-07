@@ -48,6 +48,7 @@
       <button data-tab="long"><span class="ico">📋</span><span class="lbl">Long terme</span><b class="count"></b></button>
       <button data-tab="archive"><span class="ico">🗄️</span><span class="lbl">Archive</span></button>
       <button data-tab="daynotes"><span class="ico">🗒️</span><span class="lbl">Notes du jour</span><b class="count warn"></b></button>
+      <button data-tab="journal"><span class="ico">🌙</span><span class="lbl">Journal</span><b class="count warn"></b></button>
     </nav>
 
     <div id="sync" class="sync" hidden></div>
@@ -141,15 +142,84 @@
           <input type="time" id="nt-clean-at" value="20:00">
         </label>
       </div>
+      <div class="grid2">
+        <label class="check-row"><input type="checkbox" id="nt-journal"><span>Rappel du journal du soir</span></label>
+        <label>à
+          <input type="time" id="nt-journal-at" value="21:00">
+        </label>
+      </div>
       <label class="check-row"><input type="checkbox" id="nt-tasks"><span>Rappeler mes tâches à l'échéance <small>(en plus de Google Agenda)</small></span></label>
       <button id="btn-nt-test" type="button" class="btn">🔔 Tester une notification</button>
     </div>
     <div class="stack">
+      <button id="btn-mailtpl" class="btn">✉️ Mes modèles d'e-mails</button>
       <button id="btn-copylink" class="btn">🔗 Copier le lien d'installation (sans mot de passe)</button>
       <button id="btn-update" class="btn">⟳ Forcer la mise à jour de l'app</button>
       <button id="btn-logout" class="btn danger">🚪 Déconnexion</button>
       <button id="btn-close-settings" class="btn primary">Fermer</button>
     </div>
+  </dialog>
+
+  <!-- Journal du soir -->
+  <dialog id="journal-dialog" class="sheet">
+    <form id="journal-form" method="dialog">
+      <h2>🌙 Ma journée</h2>
+      <label>Jour <input type="date" name="date" required></label>
+      <div class="scale" data-key="humeur"><span class="scale-title">Humeur de la journée</span><div class="scale-row"></div><small class="scale-label muted"></small></div>
+      <div class="scale" data-key="fatigue"><span class="scale-title">Énergie / fatigue</span><div class="scale-row"></div><small class="scale-label muted"></small></div>
+      <div class="scale" data-key="lever"><span class="scale-title">Lever ce matin</span><div class="scale-row"></div><small class="scale-label muted"></small></div>
+      <p class="muted small" style="margin:4px 0 0">Nuit dernière et ce matin</p>
+      <div class="grid2">
+        <label>🛏️ Coucher prévu <input type="time" name="coucher_prevu"></label>
+        <label>🛏️ Coucher réel <input type="time" name="coucher_reel"></label>
+      </div>
+      <div class="grid2">
+        <label>⏰ Réveil sonné à <input type="time" name="reveil"></label>
+        <label>🚶 Sorti du lit à <input type="time" name="sortie_lit"></label>
+      </div>
+      <label>Commentaire
+        <textarea name="commentaire" rows="4" placeholder="Comment s'est passée ta journée ?"></textarea>
+      </label>
+      <div class="form-actions">
+        <button type="button" id="journal-delete" class="btn danger" hidden>Supprimer</button>
+        <span class="spacer"></span>
+        <button type="button" id="journal-cancel" class="btn">Annuler</button>
+        <button type="submit" class="btn primary">💾 Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Envoyer par e-mail -->
+  <dialog id="mail-dialog" class="sheet">
+    <h2>✉️ M'envoyer par e-mail</h2>
+    <p id="mail-target" class="muted small"></p>
+    <div id="mail-list" class="stack"></div>
+    <div class="form-actions">
+      <button type="button" id="mail-manage" class="btn">⚙︎ Mes modèles</button>
+      <span class="spacer"></span>
+      <button type="button" id="mail-close" class="btn primary">Fermer</button>
+    </div>
+  </dialog>
+
+  <!-- Modèles d'e-mails -->
+  <dialog id="mailtpl-dialog" class="sheet">
+    <form id="mailtpl-form" method="dialog">
+      <h2>✉️ Mes modèles d'e-mails</h2>
+      <div id="tpl-list" class="stack"></div>
+      <h3 id="tpl-title" class="set-title">Nouveau modèle</h3>
+      <input type="hidden" name="tid">
+      <label>Nom <input name="nom" required autocomplete="off" placeholder="🔥 À traiter vite"></label>
+      <label>Destinataire <small>(« moi » ou une adresse autorisée)</small> <input name="to" value="moi" autocomplete="off"></label>
+      <label>Objet <input name="sujet" autocomplete="off" placeholder="🔥 À traiter vite : {titre}"></label>
+      <label>Message <textarea name="corps" rows="5" placeholder="{titre}&#10;&#10;{contenu}&#10;&#10;Dossier : {dossier}"></textarea></label>
+      <p class="muted small">Variables : {titre} {contenu} {dossier} {date}</p>
+      <div class="form-actions">
+        <button type="button" id="tpl-examples" class="btn">Exemples</button>
+        <span class="spacer"></span>
+        <button type="button" id="tpl-close" class="btn">Fermer</button>
+        <button type="submit" class="btn primary">💾 Enregistrer</button>
+      </div>
+    </form>
   </dialog>
 
   <div id="toast" class="toast" hidden></div>

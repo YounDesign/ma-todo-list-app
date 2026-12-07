@@ -9,6 +9,8 @@
  *   CALENDAR_ID   (optionnel)   identifiant du Google Agenda (le même que dans Streamlit)
  *   NTFY_TOPIC    (optionnel)   topic ntfy pour les rappels sur le téléphone
  *   APP_URL       (optionnel)   adresse de la PWA (ouverte quand on touche une notification)
+ *   RAPPEL_EMAIL  (optionnel)   ton adresse : destinataire des e-mails « m'envoyer » et des rappels
+ *   MAIL_ALLOWED  (optionnel)   autres adresses autorisées pour les modèles d'e-mails (séparées par des virgules)
  *   SHEET_NAME    (optionnel)   nom de l'onglet (par défaut : le premier onglet)
  *   SHEET_ID      (optionnel)   seulement si le script n'est PAS attaché au Sheet
  *
@@ -50,7 +52,16 @@ function doPost(e) {
   try {
     const fn = ACTIONS[req.action];
     if (!fn) throw new Error('Action inconnue : ' + req.action);
-    return json_(Object.assign({ ok: true }, fn(req)));
+    // Une opération envoyée deux fois (réponse perdue, réseau coupé) n'est exécutée qu'une fois.
+    const cache = CacheService.getScriptCache();
+    const key = req.opId ? 'op:' + String(req.opId).slice(0, 80) : '';
+    if (key) {
+      const done = cache.get(key);
+      if (done) return ContentService.createTextOutput(done).setMimeType(ContentService.MimeType.JSON);
+    }
+    const out = JSON.stringify(Object.assign({ ok: true }, fn(req)));
+    if (key && out.length < 90000) cache.put(key, out, 21600);
+    return ContentService.createTextOutput(out).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     console.error(err);
     return json_({ ok: false, error: String((err && err.message) || err) });
@@ -70,7 +81,7 @@ const ACTIONS = {
       if (!o.gros_titre && !o.titre) return;
       items.push(public_(o));
     });
-    return { items: items, now: nowStr_() };
+    return { items: items, journal: journalRows_(), mails: mailRows_(), now: nowStr_() };
   }),
 
   /** La photo d'un élément, chargée seulement quand on la demande. */
@@ -125,7 +136,7 @@ const ACTIONS = {
 
   complete: (req) => mutate_(req.id, o => {
     o.status = 'Terminé';
-    o.date_archive = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+    o.date_archive = /^\d{4}-\d{2}-\d{2}$/.test(req.today || '') ? req.today : Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   }),
 
   restore: (req) => mutate_(req.id, o => {
@@ -136,12 +147,70 @@ const ACTIONS = {
   /** Report rapide : J+n à 08:00, compteur de reports +1 (comme dans Streamlit). */
   reschedule: (req) => mutate_(req.id, o => {
     const days = Math.max(0, parseInt(req.days, 10) || 1);
-    const d = new Date(Date.now() + days * 86400000);
+    const base = /^\d{4}-\d{2}-\d{2}$/.test(req.today || '') ? Utilities.parseDate(req.today + ' 12:00:00', TZ, 'yyyy-MM-dd HH:mm:ss') : new Date();
+    const d = new Date(base.getTime() + days * 86400000);
     o.echeance = Utilities.formatDate(d, TZ, 'yyyy-MM-dd') + ' 08:00:00';
     o.type = 'Task';
     o.notif_sent = '';
     o.compteur_relance = String((parseInt(parseFloat(o.compteur_relance), 10) || 0) + 1);
   }),
+
+  // ----- Journal du soir (un onglet « Journal » du Sheet, une ligne par date) -----
+  journal_save: (req) => withLock_(() => {
+    const e = req.entry || {};
+    const date = String(e.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Date invalide');
+    const o = { date: date, maj: nowStr_() };
+    ['humeur', 'fatigue', 'lever'].forEach(k => {
+      const n = parseInt(e[k], 10);
+      o[k] = n >= 1 && n <= 5 ? String(n) : '';
+    });
+    ['coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit'].forEach(k => {
+      o[k] = /^\d{2}:\d{2}$/.test(String(e[k] || '')) ? e[k] : '';
+    });
+    o.commentaire = String(e.commentaire || '').slice(0, 5000);
+    auxUpsert_(auxTable_('Journal', JOURNAL_COLS, JOURNAL_FMT), 'date', o);
+    return { entry: o };
+  }),
+
+  journal_delete: (req) => withLock_(() => {
+    auxDelete_(auxTable_('Journal', JOURNAL_COLS, JOURNAL_FMT), 'date', String(req.date));
+    return { date: String(req.date) };
+  }),
+
+  // ----- Modèles d'e-mails et envoi -----
+  mail_save: (req) => withLock_(() => {
+    const m = req.mail || {};
+    const o = {
+      id: String(m.id || Utilities.getUuid()).slice(0, 40),
+      nom: String(m.nom || '').trim().slice(0, 80),
+      to: String(m.to || 'moi').trim().slice(0, 200) || 'moi',
+      sujet: String(m.sujet || '').slice(0, 300),
+      corps: String(m.corps || '').slice(0, 20000),
+    };
+    if (!o.nom) throw new Error('Le modèle doit avoir un nom');
+    auxUpsert_(auxTable_('Mails', MAIL_COLS, {}), 'id', o);
+    return { mail: o };
+  }),
+
+  mail_delete: (req) => withLock_(() => {
+    auxDelete_(auxTable_('Mails', MAIL_COLS, {}), 'id', String(req.id));
+    return { id: String(req.id) };
+  }),
+
+  mail_send: (req) => {
+    const me = ownEmail_();
+    const want = String(req.to || 'moi').trim();
+    const allowed = [me].concat(String(prop_('MAIL_ALLOWED') || '').split(',').map(s => s.trim()).filter(Boolean));
+    const to = want.toLowerCase() === 'moi' ? me : want;
+    if (!to) throw new Error("Adresse introuvable : renseigne RAPPEL_EMAIL dans les propriétés du script");
+    if (allowed.map(s => s.toLowerCase()).indexOf(to.toLowerCase()) === -1) {
+      throw new Error('Destinataire non autorisé : ajoute-le dans la propriété MAIL_ALLOWED');
+    }
+    const subject = String(req.subject || '(sans objet)').slice(0, 300);
+    MailApp.sendEmail({ to: to, subject: subject, body: String(req.body || ''), name: 'YounDesign' });
+    return { sent: to };
+  },
 
   delete: (req) => withLock_(() => {
     const t = table_();
@@ -296,6 +365,61 @@ function parseDate_(s) {
 
 function nowStr_() {
   return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
+}
+
+// ---------------------------------------------------------------------------
+// Onglets annexes : Journal, Mails
+// ---------------------------------------------------------------------------
+
+const JOURNAL_COLS = ['date', 'humeur', 'fatigue', 'lever', 'coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'commentaire', 'maj'];
+const JOURNAL_FMT = { date: 'yyyy-MM-dd', coucher_prevu: 'HH:mm', coucher_reel: 'HH:mm', reveil: 'HH:mm', sortie_lit: 'HH:mm', maj: 'yyyy-MM-dd HH:mm:ss' };
+const MAIL_COLS = ['id', 'nom', 'to', 'sujet', 'corps'];
+
+function auxTable_(name, cols, fmts) {
+  const ss = sheet_().ss;
+  let sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+  const last = sh.getLastRow();
+  const raw = last > 1 ? sh.getRange(2, 1, last - 1, cols.length).getValues() : [];
+  const rows = raw.map(r => {
+    const o = {};
+    cols.forEach((c, i) => {
+      const v = r[i];
+      o[c] = Object.prototype.toString.call(v) === '[object Date]'
+        ? Utilities.formatDate(v, TZ, fmts[c] || 'yyyy-MM-dd HH:mm:ss')
+        : (v === null || v === undefined ? '' : String(v));
+    });
+    return o;
+  });
+  return { sh: sh, cols: cols, rows: rows };
+}
+
+function auxUpsert_(a, key, o) {
+  const i = a.rows.findIndex(r => r[key] === o[key]);
+  const row = a.cols.map(c => (o[c] == null ? '' : String(o[c])));
+  const rowNum = i === -1 ? Math.max(a.sh.getLastRow(), 1) + 1 : i + 2;
+  const rng = a.sh.getRange(rowNum, 1, 1, a.cols.length);
+  rng.setNumberFormat('@');
+  rng.setValues([row]);
+}
+
+function auxDelete_(a, key, value) {
+  const i = a.rows.findIndex(r => r[key] === value);
+  if (i !== -1) a.sh.deleteRow(i + 2);
+}
+
+function journalRows_() {
+  return auxTable_('Journal', JOURNAL_COLS, JOURNAL_FMT).rows
+    .filter(r => r.date).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 400);
+}
+
+function mailRows_() {
+  return auxTable_('Mails', MAIL_COLS, {}).rows.filter(r => r.id);
+}
+
+function ownEmail_() {
+  return prop_('RAPPEL_EMAIL') || Session.getEffectiveUser().getEmail() || '';
 }
 
 // ---------------------------------------------------------------------------

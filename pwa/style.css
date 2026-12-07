@@ -196,7 +196,7 @@ dialog.sheet {
 }
 dialog.sheet::backdrop { background: rgba(20, 18, 15, .45); }
 dialog.sheet > form, dialog.sheet { overflow: auto; }
-#item-form, #settings-dialog { padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
+#item-form, #settings-dialog, #journal-form, #mailtpl-form, #mail-dialog { padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
 #item-form { display: grid; gap: 12px; }
 dialog h2 { margin: 0 0 4px; font-size: 1.2rem; }
 .grid2 { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; align-items: end; }
@@ -243,7 +243,7 @@ dialog h2 { margin: 0 0 4px; font-size: 1.2rem; }
   .fab { bottom: 28px; right: 28px; }
   .toast { bottom: 32px; }
   dialog.sheet { margin: auto; border-radius: 20px; max-height: 88vh; }
-  #item-form, #settings-dialog { padding: 24px; }
+  #item-form, #settings-dialog, #journal-form, #mailtpl-form, #mail-dialog { padding: 24px; }
 }
 @media (max-width: 380px) {
   .grid2 { grid-template-columns: 1fr; }
@@ -272,3 +272,25 @@ select {
 .quick[hidden] { display: none; }
 .quick input { flex: 1; background: var(--surface); }
 .banner.alert { border: 2px solid var(--procra); background: var(--procra-bg); color: var(--ink); }
+
+/* ---------- Journal, e-mails, hors connexion ---------- */
+.sync[data-pending="1"] { cursor: pointer; background: var(--procra-bg); color: var(--ink); }
+#journal-form, #mailtpl-form { display: grid; gap: 12px; }
+.scale { display: grid; gap: 6px; }
+.scale-title { font-weight: 600; font-size: .95rem; }
+.scale-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.scale-row button { font-size: 1.7rem; padding: 8px 0; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; line-height: 1.1; }
+.scale-row button.on { background: var(--accent); border-color: transparent; transform: scale(1.07); }
+.scale-label { min-height: 1.2em; }
+.jstats { display: grid; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.jstat { display: grid; grid-template-columns: 5.5rem 1fr auto; gap: 8px; align-items: center; font-size: .9rem; }
+.heat { display: grid; grid-template-columns: repeat(30, 1fr); gap: 2px; height: 18px; }
+.heat i { border-radius: 3px; background: var(--line); display: block; }
+.jrow { cursor: pointer; }
+.jrow .jhead { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.jrow .jemo { font-size: 1.15rem; letter-spacing: 2px; }
+.jrow p { margin: 6px 0 0; white-space: pre-wrap; }
+.tpl-row { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.tpl-row .grow { flex: 1; min-width: 0; }
+.tpl-row small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-pick { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; width: 100%; }
