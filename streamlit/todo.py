@@ -11,7 +11,6 @@ from googleapiclient.discovery import build
 from google.oauth2 import service_account
 
 # --- CONFIGURATION (Secrets) ---
-NTFY_TOPIC = st.secrets.get("ntfy_topic", "")
 CALENDAR_ID = st.secrets.get("calendar_id", "")
 
 # --- FUSEAU HORAIRE FRANCE ---
@@ -21,12 +20,7 @@ def get_now_fr():
 
 # --- FONCTIONS SYSTÈME ---
 def send_notif(title, message, priority="default"):
-    if not NTFY_TOPIC: return
-    try:
-        requests.post(f"https://ntfy.sh/{NTFY_TOPIC}", 
-            data=message.encode('utf-8'),
-            headers={"Title": title.encode('utf-8'), "Priority": priority})
-    except: pass
+    pass  # notifications ntfy supprimées
 
 def get_calendar_service():
     creds_info = st.secrets["connections"]["gsheets"]

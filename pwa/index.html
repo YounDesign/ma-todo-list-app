@@ -42,6 +42,7 @@
     <nav class="tabs" id="tabs">
       <button data-tab="home"><span class="ico">🏠</span><span class="lbl">Accueil</span></button>
       <button data-tab="daynotes"><span class="ico">🗒️</span><span class="lbl">Notes du jour</span><b class="count warn"></b></button>
+      <button data-tab="pins"><span class="ico">⭐</span><span class="lbl">Épinglés</span></button>
       <button data-tab="jour"><span class="ico">☀️</span><span class="lbl">Jour</span><b class="count"></b></button>
       <button data-tab="semaine"><span class="ico">📅</span><span class="lbl">Semaine</span></button>
       <button data-tab="journal"><span class="ico">🌙</span><span class="lbl">Journal</span><b class="count warn"></b></button>
@@ -133,6 +134,7 @@
     <h3 class="set-title">🧩 Modules <small class="muted">(activer / désactiver)</small></h3>
     <div class="nt-box">
       <label class="check-row"><input type="checkbox" data-mod="home"><span>🏠 Accueil : tableau de bord du jour</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="pins"><span>⭐ Épingler des éléments (onglet Épinglés)</span></label>
       <label class="check-row"><input type="checkbox" data-mod="daynotes"><span>🗒️ Notes du jour et ménage du soir</span></label>
       <label class="check-row"><input type="checkbox" data-mod="journal"><span>🌙 Journal et check-up du matin</span></label>
       <label class="check-row"><input type="checkbox" data-mod="insights"><span>🔎 Tendances du journal</span></label>
@@ -148,9 +150,15 @@
       <p id="srv-info" class="muted small"></p>
       <div class="inline"><label class="check-row"><input type="checkbox" id="srv-dm"><span>Récap du matin à</span></label><select id="srv-dm-h"></select></div>
       <div class="inline"><label class="check-row"><input type="checkbox" id="srv-de"><span>Récap du soir à</span></label><select id="srv-de-h"></select></div>
-      <label class="check-row"><input type="checkbox" id="srv-bk"><span>Sauvegarde du Sheet chaque dimanche (4 copies gardées)</span></label>
+      <label class="check-row"><input type="checkbox" id="srv-bk"><span>Sauvegarde automatique du fichier entier (4 copies qui se remplacent)</span></label>
+      <div class="grid2">
+        <label>Fréquence <select id="srv-bk-f"><option value="daily">Chaque jour</option><option value="weekly">Chaque semaine</option></select></label>
+        <label>Format <select id="srv-bk-fmt"><option value="sheet">Google Sheet</option><option value="xlsx">Excel (.xlsx)</option></select></label>
+      </div>
+      <button id="btn-backup" type="button" class="btn">💾 Sauvegarder maintenant</button>
       <button id="btn-recap" type="button" class="btn">📬 Envoyer un récap maintenant</button>
     </div>
+    <p id="app-ver" class="muted small"></p>
     <h3 class="set-title">⚙︎ Affichage et boutons</h3>
     <div class="nt-box">
       <label>Ouvrir l'app sur

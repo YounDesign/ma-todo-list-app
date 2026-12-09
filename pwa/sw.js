@@ -1,8 +1,7 @@
-/* Service worker : l'app s'ouvre instantanément, même hors connexion.
- * Les fichiers de l'app sont servis depuis le cache puis mis à jour en arrière-plan.
- * Les appels à l'API Google ne sont jamais mis en cache ici.
+/* Service worker : l'app marche hors connexion, mais prend toujours la dernière version quand il y a du réseau.
+ * Stratégie « réseau d'abord » (3,5 s max), puis cache. Les appels à l'API Google ne sont jamais mis en cache ici.
  */
-const VERSION = 'yd-v7';
+const VERSION = 'yd-v8';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -28,10 +27,14 @@ self.addEventListener('fetch', e => {
   e.respondWith(caches.open(VERSION).then(async cache => {
     const key = req.mode === 'navigate' ? 'index.html' : req;
     const cached = await cache.match(key, { ignoreSearch: true });
-    const network = fetch(req).then(res => {
+    const network = fetch(req, { cache: 'no-cache' }).then(res => {
       if (res && res.ok) cache.put(key, res.clone());
       return res;
-    }).catch(() => cached);
-    return cached || network;
+    });
+    if (!cached) return network;
+    return Promise.race([
+      network.catch(() => cached),
+      new Promise(resolve => setTimeout(() => resolve(cached), 3500)),
+    ]);
   }));
 });

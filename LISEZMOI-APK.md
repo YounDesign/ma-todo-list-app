@@ -118,3 +118,14 @@ Accueil (désactivé par défaut), Notes du jour, Journal, Tendances, Long terme
 - **Android** : maintien long sur l'icône = raccourcis (Note rapide, Journal, Check-up matin) ; widget « Note rapide / Journal »
   à ajouter depuis les widgets de l'écran d'accueil (à retirer de la même façon). Ils ouvrent l'app directement sur la bonne action.
 - ⚠️ Apps Script : nouvelle version à déployer (`VERSION = 7`).
+
+## v8
+
+- **ntfy supprimé** (Apps Script, Streamlit, documentation). Le déclencheur « toutes les 5 minutes » et les e-mails « un par tâche » disparaissent aussi.
+  Pour nettoyer l'ancien déclencheur : exécute `installerRappels` une fois dans l'éditeur (ou laisse-le se retirer tout seul).
+- **Sauvegarde du fichier entier** : copie complète du Sheet dans le dossier Drive « YounDesign sauvegardes »,
+  **4 copies maximum** (la plus ancienne part à la corbeille). Chaque jour ou chaque semaine, en Google Sheet ou en Excel (.xlsx).
+  ⚙︎ → « Sauvegarder maintenant » pour essayer. Première fois : exécute `testerSauvegarde` dans l'éditeur Apps Script.
+- **⭐ Épinglés** : bouton ☆ sur chaque carte, onglet dédié (module activable).
+- **Version navigateur / PC** : le workflow la publie maintenant sur GitHub Pages (Settings → Pages → Source : GitHub Actions).
+  Le service worker prend toujours la dernière version dès qu'il y a du réseau. ⚙︎ affiche le numéro de version de l'app.

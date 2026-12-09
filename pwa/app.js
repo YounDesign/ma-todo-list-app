@@ -9,14 +9,14 @@ const HOUR_TYPE = 'Événement (Heure)';
 const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', draft: 'yd_draft', notif: 'yd_notif', outbox: 'yd_outbox', ui: 'yd_ui' };
 const MAX_IMG = 45000;
 const DAILY = 'Notes du jour';
-const MODS_DEFAULT = { home: false, daynotes: true, journal: true, insights: true, long: true, recurring: true, mail: true, search: true, pc: true, keys: true };
+const MODS_DEFAULT = { pins: true, home: false, daynotes: true, journal: true, insights: true, long: true, recurring: true, mail: true, search: true, pc: true, keys: true };
 const UI_DEFAULT = { start: 'auto', pp: ['h', 'eve', 'd1', 'j1', 'd7', 'd30'], hours: 4, eve: '20:00', autoImg: false };
 function uiCfg() {
   const c = store.get(KEY.ui, {});
   return Object.assign({}, UI_DEFAULT, c, { pp: Array.isArray(c.pp) ? c.pp : UI_DEFAULT.pp, mods: Object.assign({}, MODS_DEFAULT, c.mods) });
 }
 const modOn = k => uiCfg().mods[k] !== false;
-const TAB_MOD = { home: 'home', daynotes: 'daynotes', journal: 'journal', long: 'long' };
+const TAB_MOD = { pins: 'pins', home: 'home', daynotes: 'daynotes', journal: 'journal', long: 'long' };
 
 /** Affiche ou masque onglets et options selon les modules activés. */
 function applyModules() {
@@ -26,7 +26,8 @@ function applyModules() {
   const rl = $('#rec-label');
   if (rl) rl.hidden = !modOn('recurring');
 }
-const SERVER_VERSION = 7; // numéro attendu dans Code.gs (const VERSION)
+const SERVER_VERSION = 8;
+const APP_BUILD = 8; // numéro de cette version de l'app (affiché dans ⚙︎) // numéro attendu dans Code.gs (const VERSION)
 
 // ---------- stockage local (protégé : peut échouer en navigation privée) ----------
 const store = {
@@ -186,7 +187,7 @@ function cardHtml(it, opts = {}) {
       <span class="card-cat">${emoji} ${esc(it.gros_titre)}</span>
       ${n > 0 ? `<span class="card-relances">⚠️ ${n} report${n > 1 ? 's' : ''}</span>` : ''}
     </div>
-    <h3>${dt && it.recurrence && modOn('recurring') ? '🔁 ' : ''}${dt ? (dayOnly ? '📌' : '⏰') : (it.liste === 'long' ? '📋' : it.liste === 'jour' ? '🗒️' : '📝')} ${esc(it.titre)}</h3>
+    <h3>${it.epingle ? '⭐ ' : ''}${dt && it.recurrence && modOn('recurring') ? '🔁 ' : ''}${dt ? (dayOnly ? '📌' : '⏰') : (it.liste === 'long' ? '📋' : it.liste === 'jour' ? '🗒️' : '📝')} ${esc(it.titre)}</h3>
     ${it.contenu ? `<p class="card-body">${esc(it.contenu)}</p>` : ''}
     ${procra && active ? '<div class="card-procra">🚨 STOP PROCRASTINATION ! 🚨</div>' : ''}
     ${dt ? `<div class="card-date">📅 ${fmtDt(dt, dayOnly)}</div>` : ''}
@@ -197,6 +198,7 @@ function cardHtml(it, opts = {}) {
       ${active ? activeButtons(it, dt) : '<button class="btn sm" data-act="restore">🔄 Restaurer</button>'}
       <span class="spacer"></span>
       ${it.has_image && !img ? '<button class="btn sm" data-act="img" title="Voir la photo">📷</button>' : ''}
+      ${modOn('pins') ? `<button class="btn sm" data-act="pin" title="${it.epingle ? 'Désépingler' : 'Épingler'}">${it.epingle ? '★' : '☆'}</button>` : ''}
       ${modOn('mail') ? '<button class="btn sm" data-act="mail" title="M\'envoyer par e-mail">✉️</button>' : ''}
       <button class="btn sm" data-act="edit" title="Modifier">✏️</button>
     </div>
@@ -269,6 +271,15 @@ function render() {
   if (searchActive()) html = searchHtml();
   else switch (state.tab) {
     case 'home': html = renderHome(overdue, todays); break;
+    case 'pins': {
+      const pins = list.filter(it => it.status === 'En cours' && it.epingle === '1');
+      const dated = pins.filter(it => it.type === 'Task' && parseDt(it.echeance)).sort((x, y) => parseDt(x.echeance) - parseDt(y.echeance));
+      const rest = pins.filter(it => !dated.includes(it));
+      if (dated.length) html += `<h2 class="section-title">⭐ Avec échéance · ${dated.length}</h2>` + cards(dated);
+      if (rest.length) html += `<h2 class="section-title">⭐ Sans date · ${rest.length}</h2>` + byFolderHtml(rest);
+      if (!html) html = empty('⭐', "Rien d'épinglé. Touche ☆ sur une carte pour la garder ici.");
+      break;
+    }
     case 'jour':
       if (overdue.length) html += `<h2 class="section-title danger">En retard · ${overdue.length}</h2>` + cards(overdue, { overdue: true });
       if (todays.length) html += `<h2 class="section-title">Aujourd'hui · ${dayLabel(now)}</h2>` + cards(todays);
@@ -1443,20 +1454,22 @@ function fillHours(sel, from, to, cur) {
 function initServerMods() {
   const m = state.serverMods;
   $('#srv-info').textContent = m ? 'Réglages enregistrés dans Apps Script (déclencheurs automatiques).' : 'Mets à jour Apps Script (version 7) pour activer ces options.';
-  ['#srv-dm', '#srv-dm-h', '#srv-de', '#srv-de-h', '#srv-bk', '#btn-recap'].forEach(s => { $(s).disabled = !m; });
-  const c = m || { digestMorning: { on: false, hour: 7 }, digestEvening: { on: false, hour: 20 }, backup: { on: false } };
+  ['#srv-dm', '#srv-dm-h', '#srv-de', '#srv-de-h', '#srv-bk', '#srv-bk-f', '#srv-bk-fmt', '#btn-backup', '#btn-recap'].forEach(s => { $(s).disabled = !m; });
+  const c = m || { digestMorning: { on: false, hour: 7 }, digestEvening: { on: false, hour: 20 }, backup: { on: false, freq: 'weekly', format: 'sheet' } };
   fillHours($('#srv-dm-h'), 5, 11, c.digestMorning.hour);
   fillHours($('#srv-de-h'), 17, 23, c.digestEvening.hour);
   $('#srv-dm').checked = c.digestMorning.on;
   $('#srv-de').checked = c.digestEvening.on;
   $('#srv-bk').checked = c.backup.on;
+  $('#srv-bk-f').value = c.backup.freq || 'weekly';
+  $('#srv-bk-fmt').value = c.backup.format || 'sheet';
 }
 
 async function saveServerMods() {
   const config = {
     digestMorning: { on: $('#srv-dm').checked, hour: +$('#srv-dm-h').value },
     digestEvening: { on: $('#srv-de').checked, hour: +$('#srv-de-h').value },
-    backup: { on: $('#srv-bk').checked },
+    backup: { on: $('#srv-bk').checked, freq: $('#srv-bk-f').value, format: $('#srv-bk-fmt').value },
   };
   try {
     const res = await api('modules_save', { config });
@@ -1472,6 +1485,7 @@ async function saveServerMods() {
 function initUi() {
   const u = uiCfg();
   $$('[data-mod]').forEach(c => { c.checked = modOn(c.dataset.mod); });
+  $('#app-ver').textContent = `Version de l'app : ${APP_BUILD} · Apps Script : ${state.serverVersion === null ? '?' : state.serverVersion} (attendue : ${SERVER_VERSION})`;
   initServerMods();
   $('#ui-start').value = u.start;
   $('#ui-hours').value = u.hours;
@@ -1497,7 +1511,16 @@ function bindJournalMail() {
   ['#ui-start', '#ui-hours', '#ui-eve', '#ui-img'].forEach(s => $(s).addEventListener('change', saveUi));
   $$('[data-pp]').forEach(c => c.addEventListener('change', saveUi));
   $$('[data-mod]').forEach(c => c.addEventListener('change', saveUi));
-  ['#srv-dm', '#srv-dm-h', '#srv-de', '#srv-de-h', '#srv-bk'].forEach(s => $(s).addEventListener('change', saveServerMods));
+  ['#srv-dm', '#srv-dm-h', '#srv-de', '#srv-de-h', '#srv-bk', '#srv-bk-f', '#srv-bk-fmt'].forEach(s => $(s).addEventListener('change', saveServerMods));
+  $('#btn-backup').addEventListener('click', async () => {
+    toast('💾 Sauvegarde en cours…');
+    try {
+      const r = await api('backup_now');
+      toast(`💾 Fait : « ${r.name} » (${r.kept}/4 copies dans le dossier Drive « YounDesign sauvegardes »)`);
+    } catch (e) {
+      toast('⚠️ ' + e.message + ' (première fois : exécute testerSauvegarde dans l\'éditeur Apps Script pour autoriser Drive)');
+    }
+  });
   $('#btn-recap').addEventListener('click', async () => {
     try {
       const r = await api('recap_send', { kind: new Date().getHours() < 14 ? 'matin' : 'soir' });
@@ -1668,6 +1691,11 @@ function bind() {
       case 'keep': moveTo(id, '', it.liste === 'long' ? '📝 Remis dans les notes' : '📝 Gardé dans les notes'); break;
       case 'del': removeItem(it, true); break;
       case 'mail': openMail(it); break;
+      case 'pin': {
+        const on = it.epingle ? '' : '1';
+        optimistic(id, x => { x.epingle = on; }, 'pin', { pinned: !!on }, { text: on ? '⭐ Épinglé' : 'Désépinglé', undo: () => optimistic(id, x => { x.epingle = on ? '' : '1'; }, 'pin', { pinned: !on }) });
+        break;
+      }
       case 'p1': planIn(id, 1); break;
       case 'p7': planIn(id, 7); break;
       case 'img': loadImage(id); break;

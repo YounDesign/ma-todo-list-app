@@ -7,7 +7,6 @@
  * Propriétés du script à renseigner (⚙️ Paramètres du projet → Propriétés du script) :
  *   APP_PASSWORD  (obligatoire) mot de passe de l'app
  *   CALENDAR_ID   (optionnel)   identifiant du Google Agenda (le même que dans Streamlit)
- *   NTFY_TOPIC    (optionnel)   topic ntfy pour les rappels sur le téléphone
  *   APP_URL       (optionnel)   adresse de la PWA (ouverte quand on touche une notification)
  *   RAPPEL_EMAIL  (optionnel)   ton adresse : destinataire des e-mails « m'envoyer » et des rappels
  *   MAIL_ALLOWED  (optionnel)   autres adresses autorisées pour les modèles d'e-mails (séparées par des virgules)
@@ -16,18 +15,18 @@
  *
  * Après avoir collé ce code :
  *   1. Exécute « testerConfiguration » une fois (autorise l'accès au Sheet, à l'Agenda, à Internet).
- *   2. Exécute « installerRappels » une fois si tu veux les notifications ntfy.
+ *   2. Exécute « testerSauvegarde » une fois (autorise Drive pour les sauvegardes du fichier entier).
  *   3. Déployer → Nouveau déploiement → Application Web
  *      (Exécuter en tant que : Moi, Accès : Tout le monde).
  */
 
 const COLS = ['id', 'status', 'date_archive', 'image_b64', 'notif_sent', 'gros_titre', 'titre',
   'echeance', 'contenu', 'type', 'cal_event_id', 'google_type', 'compteur_relance',
-  'liste', 'cree_le', 'recurrence']; // recurrence : '' | daily | weekdays | weekly | biweekly | monthly | yearly
+  'liste', 'cree_le', 'recurrence', 'epingle']; // recurrence : '' | daily | weekdays | weekly | biweekly | monthly | yearly
 // liste : '' (note) | 'long' (liste long terme) | 'jour' (note du jour)
 const LISTES = ['long', 'jour'];
 const RECURRENCES = ['daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'yearly'];
-const VERSION = 7; // l'app compare ce numéro pour t'avertir si Apps Script n'est pas à jour
+const VERSION = 8; // l'app compare ce numéro pour t'avertir si Apps Script n'est pas à jour
 const TZ = 'Europe/Paris';
 const DAY_TYPE = 'Tâche (Journée)';
 const HOUR_TYPE = 'Événement (Heure)';
@@ -253,6 +252,10 @@ const ACTIONS = {
     MailApp.sendEmail({ to: to, subject: r.subject, body: r.body, name: 'YounDesign' });
     return { sent: to };
   },
+
+  pin: (req) => mutate_(req.id, o => { o.epingle = req.pinned ? '1' : ''; }),
+
+  backup_now: () => faireSauvegarde_(modulesConfig_().backup.format),
 
   delete: (req) => withLock_(() => {
     const t = table_();
@@ -483,7 +486,11 @@ function normModules_(c) {
   return {
     digestMorning: { on: !!(c.digestMorning && c.digestMorning.on), hour: h(c.digestMorning && c.digestMorning.hour, 7, 0, 23) },
     digestEvening: { on: !!(c.digestEvening && c.digestEvening.on), hour: h(c.digestEvening && c.digestEvening.hour, 20, 0, 23) },
-    backup: { on: !!(c.backup && c.backup.on) },
+    backup: {
+      on: !!(c.backup && c.backup.on),
+      freq: c.backup && c.backup.freq === 'daily' ? 'daily' : 'weekly',
+      format: c.backup && c.backup.format === 'xlsx' ? 'xlsx' : 'sheet',
+    },
   };
 }
 
@@ -494,13 +501,16 @@ function modulesConfig_() {
 }
 
 function syncTriggers_(c) {
-  const mine = ['recapMatin', 'recapSoir', 'sauvegardeHebdo'];
+  const mine = ['recapMatin', 'recapSoir', 'sauvegardeAuto', 'sauvegardeHebdo', 'verifierRappels'];
   ScriptApp.getProjectTriggers().forEach(t => {
     if (mine.indexOf(t.getHandlerFunction()) !== -1) ScriptApp.deleteTrigger(t);
   });
   if (c.digestMorning.on) ScriptApp.newTrigger('recapMatin').timeBased().everyDays(1).atHour(c.digestMorning.hour).create();
   if (c.digestEvening.on) ScriptApp.newTrigger('recapSoir').timeBased().everyDays(1).atHour(c.digestEvening.hour).create();
-  if (c.backup.on) ScriptApp.newTrigger('sauvegardeHebdo').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+  if (c.backup.on) {
+    const tb = ScriptApp.newTrigger('sauvegardeAuto').timeBased();
+    (c.backup.freq === 'daily' ? tb.everyDays(1) : tb.onWeekDay(ScriptApp.WeekDay.SUNDAY)).atHour(3).create();
+  }
 }
 
 function recapMatin() { sendRecap_('matin'); }
@@ -558,34 +568,53 @@ function recap_(kind) {
   };
 }
 
-/** Copie les onglets de données dans des onglets masqués « 💾 AAAA-MM-JJ … » et garde les 4 dernières. */
-function sauvegardeHebdo() {
-  const s = sheet_();
-  const stamp = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  const names = [s.sh.getName(), 'Journal', 'Mails'];
-  names.forEach(n => {
-    const sh = s.ss.getSheetByName(n);
-    if (!sh || sh.getLastRow() === 0) return;
-    const copy = sh.copyTo(s.ss);
-    copy.setName(('💾 ' + stamp + ' ' + n).slice(0, 99));
-    copy.hideSheet();
-  });
-  const stamps = [];
-  s.ss.getSheets().forEach(sh => {
-    const m = sh.getName().match(/^💾 (\d{4}-\d{2}-\d{2}) /);
-    if (m && stamps.indexOf(m[1]) === -1) stamps.push(m[1]);
-  });
-  stamps.sort().reverse();
-  const keep = stamps.slice(0, 4);
-  s.ss.getSheets().forEach(sh => {
-    const m = sh.getName().match(/^💾 (\d{4}-\d{2}-\d{2}) /);
-    if (m && keep.indexOf(m[1]) === -1) s.ss.deleteSheet(sh);
-  });
+const BACKUP_FOLDER = 'YounDesign sauvegardes';
+const BACKUP_PREFIX = 'YounDesign sauvegarde ';
+const BACKUP_KEEP = 4;
+
+function backupFolder_() {
+  const it = DriveApp.getFoldersByName(BACKUP_FOLDER);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER);
 }
 
-/** À exécuter depuis l'éditeur pour essayer sans attendre. */
+/**
+ * Copie le fichier ENTIER (tous les onglets) dans le dossier Drive « YounDesign sauvegardes ».
+ * Seules les 4 copies les plus récentes sont gardées : la plus ancienne part à la corbeille (récupérable 30 jours).
+ */
+function faireSauvegarde_(format) {
+  const ss = sheet_().ss;
+  const folder = backupFolder_();
+  const base = BACKUP_PREFIX + Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH'h'mm");
+  if (format === 'xlsx') {
+    const res = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=xlsx', {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true,
+    });
+    if (res.getResponseCode() !== 200) throw new Error('Export Excel impossible (code ' + res.getResponseCode() + ')');
+    folder.createFile(res.getBlob().setName(base + '.xlsx'));
+  } else {
+    DriveApp.getFileById(ss.getId()).makeCopy(base, folder);
+  }
+  const files = [];
+  const it = folder.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.getName().indexOf(BACKUP_PREFIX) === 0) files.push(f);
+  }
+  files.sort((a, b) => b.getDateCreated() - a.getDateCreated());
+  files.slice(BACKUP_KEEP).forEach(f => f.setTrashed(true));
+  return { name: base, kept: Math.min(files.length, BACKUP_KEEP), folder: folder.getUrl() };
+}
+
+function sauvegardeAuto() { faireSauvegarde_(modulesConfig_().backup.format); }
+
+/** À exécuter une fois depuis l'éditeur : autorise Drive et fait une première sauvegarde. */
+function testerSauvegarde() {
+  const r = faireSauvegarde_('sheet');
+  console.log('Sauvegarde faite : ' + r.name + ' (' + r.kept + '/' + BACKUP_KEEP + ' copies) → ' + r.folder);
+}
+
+/** À exécuter pour essayer le récap sans attendre. */
 function testerRecap() { sendRecap_('soir'); console.log('Récap envoyé à ' + ownEmail_()); }
-function testerSauvegarde() { sauvegardeHebdo(); console.log('Sauvegarde faite (onglets masqués « 💾 … »)'); }
 
 // ---------------------------------------------------------------------------
 // Google Agenda (service avancé « Calendar » : mêmes identifiants d'événement que Streamlit)
@@ -648,70 +677,23 @@ function deleteEvent_(calId, eventId) {
 }
 
 // ---------------------------------------------------------------------------
-// Rappels ntfy (déclencheur toutes les 5 minutes)
+// Ancien système de rappels (ntfy / un e-mail par tâche) : supprimé
 // ---------------------------------------------------------------------------
+// Les rappels passent maintenant par Google Agenda, les notifications de l'app et le récap e-mail.
+// Ces deux fonctions restent seulement pour retirer proprement l'ancien déclencheur « toutes les 5 minutes ».
 
-/** À exécuter UNE fois depuis l'éditeur pour activer les rappels. */
-function installerRappels() {
+function supprimerAncienRappel_() {
   ScriptApp.getProjectTriggers()
     .filter(tr => tr.getHandlerFunction() === 'verifierRappels')
     .forEach(tr => ScriptApp.deleteTrigger(tr));
-  ScriptApp.newTrigger('verifierRappels').timeBased().everyMinutes(5).create();
-  console.log('Rappels activés : vérification toutes les 5 minutes.');
 }
+function verifierRappels() { supprimerAncienRappel_(); }
+function installerRappels() { supprimerAncienRappel_(); console.log('Ancien déclencheur de rappels supprimé.'); }
 
-/** Envoie une notification pour chaque tâche arrivée à échéance (dans les 2 dernières heures). */
-function verifierRappels() {
-  if (!prop_('NTFY_TOPIC') && !prop_('RAPPEL_EMAIL')) return;
-  withLock_(() => {
-    const t = table_();
-    const now = Date.now();
-    t.values.forEach((r, i) => {
-      const o = rowObj_(t, r);
-      if (o.status !== 'En cours' || o.type !== 'Task' || !o.echeance || o.notif_sent) return;
-      const d = parseDate_(o.echeance);
-      if (!d) return;
-      const late = now - d.getTime();
-      if (late < 0 || late > 2 * 3600000) return;
-      const reports = parseInt(parseFloat(o.compteur_relance), 10) || 0;
-      const msg = (o.contenu ? o.contenu.slice(0, 300) + '\n' : '') + '📁 ' + o.gros_titre +
-        (reports >= 5 ? '\n🚨 Déjà ' + reports + ' reports : on s\'y met !' : '');
-      sendNtfy_(o.titre, msg, reports >= 5 ? 5 : 4);
-      sendEmail_(o.titre, msg);
-      t.sh.getRange(i + 2, t.idx.notif_sent + 1).setNumberFormat('@').setValue(nowStr_());
-    });
-  });
-}
-
-function sendNtfy_(title, message, priority) {
-  const topic = prop_('NTFY_TOPIC');
-  if (!topic) return;
-  const payload = { topic: topic, title: title, message: message, priority: priority || 3, tags: ['alarm_clock'] };
-  const url = prop_('APP_URL');
-  if (url) payload.click = url;
-  const options = {
-    method: 'post', contentType: 'application/json',
-    payload: JSON.stringify(payload), muteHttpExceptions: true,
-  };
-  // Jeton ntfy : le quota est alors celui de ton compte, pas celui des adresses IP partagées de Google
-  const token = prop_('NTFY_TOKEN');
-  if (token) options.headers = { Authorization: 'Bearer ' + token };
-  const res = UrlFetchApp.fetch('https://ntfy.sh/', options);
-  if (res.getResponseCode() !== 200) console.error('ntfy ' + res.getResponseCode() + ' : ' + res.getContentText());
-  return res.getResponseCode();
-}
-
-/** Rappel par e-mail (gratuit, 100 e-mails/jour) : la notification Gmail arrive sur le téléphone. */
 function sendEmail_(title, message) {
-  const to = prop_('RAPPEL_EMAIL');
+  const to = ownEmail_();
   if (!to) return;
-  const url = prop_('APP_URL');
-  MailApp.sendEmail({
-    to: to,
-    subject: '⏰ ' + title,
-    body: message + (url ? '\n\nOuvrir l\'app : ' + url : ''),
-    name: 'YounDesign PKM',
-  });
+  MailApp.sendEmail({ to: to, subject: title, body: message, name: 'YounDesign' });
 }
 
 // ---------------------------------------------------------------------------
@@ -743,16 +725,10 @@ function testerConfiguration() {
     console.log('Agenda : non configuré (CALENDAR_ID vide)');
   }
   if (prop_('RAPPEL_EMAIL')) {
-    sendEmail_('Test YounDesign PKM', 'Si tu lis ça, les rappels par e-mail fonctionnent ✅');
+    sendEmail_('Test YounDesign PKM', 'Si tu lis ça, les e-mails fonctionnent ✅');
     console.log('E-mail : test envoyé à ' + prop_('RAPPEL_EMAIL'));
   } else {
     console.log('E-mail : non configuré (RAPPEL_EMAIL vide)');
-  }
-  if (prop_('NTFY_TOPIC')) {
-    const code = sendNtfy_('YounDesign PKM', 'Test de notification ✅', 3);
-    console.log('ntfy : ' + (code === 200 ? 'OK' : '❌ code ' + code + ' (voir l\'erreur ci-dessus)'));
-  } else {
-    console.log('ntfy : non configuré (NTFY_TOPIC vide)');
   }
 }
 

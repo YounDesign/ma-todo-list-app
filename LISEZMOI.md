@@ -5,7 +5,7 @@
  Windows (Edge/Chrome)├──►  API Google Apps Script  ──►  ton Google Sheet  ◄──  app Streamlit (inchangée)
  n'importe quel PC    ┘           │                                                   
                                   ├──► Google Agenda (mêmes événements)
-                                  └──► ntfy (rappels sur le téléphone)
+                                  └──► e-mails (récap, notes) et notifications de l'app
 ```
 
 Une seule app web (PWA) pour le téléphone et Windows. Tout passe par le même Google Sheet :
@@ -14,7 +14,7 @@ ce que tu coches sur le téléphone apparaît sur le PC et dans Streamlit.
 **Contenu du dossier**
 - `apps-script/` : l'API à coller dans Google Apps Script (`Code.gs` + `appsscript.json`)
 - `pwa/` : l'application à mettre en ligne sur GitHub Pages
-- `streamlit/todo.py` : ta version Streamlit corrigée (heure d'hiver, bug du formulaire, topic ntfy)
+- `streamlit/todo.py` : ta version Streamlit corrigée (heure d'hiver, bug du formulaire)
 
 Compte 20 à 30 minutes pour l'installation, à faire une seule fois.
 
@@ -37,7 +37,6 @@ Compte 20 à 30 minutes pour l'installation, à faire une seule fois.
    | `CALENDAR_ID` | le même que `calendar_id` dans tes Secrets Streamlit |
    | `RAPPEL_EMAIL` | *(facultatif)* ton adresse Gmail, pour recevoir aussi un e-mail de rappel |
    | `RAPPEL_MINUTES` | *(facultatif)* minutes d'avance pour la notification Agenda (0 par défaut = à l'heure) |
-   | `NTFY_TOPIC` | *(facultatif, déconseillé)* ntfy.sh bloque souvent les envois venant de Google (quota partagé) |
    | `APP_URL` | *(après l'étape 2)* l'adresse de l'app, pour ouvrir l'app en touchant une notification |
 
 6. Dans l'éditeur, choisis la fonction **`testerConfiguration`** dans la liste en haut, puis **Exécuter**.
@@ -45,7 +44,7 @@ Compte 20 à 30 minutes pour l'installation, à faire une seule fois.
    Accéder à … (non sécurisé) → Autoriser**. C'est normal, c'est ton propre script.
    Le journal doit afficher « Agenda : OK » et tu dois recevoir une notification de test.
 7. Pour les rappels automatiques : choisis **`installerRappels`** puis **Exécuter** (une seule fois).
-   Toutes les 5 minutes, une notification ntfy part pour chaque tâche arrivée à échéance.
+   (Plus utile : les rappels passent par Google Agenda, l'app et le récap e-mail. Cette fonction ne fait que nettoyer l'ancien système.)
 8. **Déployer → Nouveau déploiement** → type **Application Web** :
    - Exécuter en tant que : **Moi**
    - Qui a accès : **Tout le monde**
@@ -108,7 +107,6 @@ L'app installée via Chrome fait exactement la même chose, sans cette étape.
 Remplace `todo.py` dans ton dépôt Streamlit par `streamlit/todo.py`. Il corrige :
 - l'heure (+2 h fixe → vraie heure de Paris, été comme hiver) ;
 - le plantage du formulaire quand un message d'erreur s'affiche ;
-- le topic ntfy écrit en clair dans le code (mets le nouveau dans **Secrets → `ntfy_topic`**).
 
 **À savoir :** Streamlit réécrit tout le Sheet à chaque enregistrement. Si tu modifies le même élément
 au même moment sur le téléphone et dans Streamlit, la dernière écriture l'emporte. En usage normal, ça n'arrive pas.
@@ -122,5 +120,5 @@ au même moment sur le téléphone et dans Streamlit, la dernière écriture l'e
 | « Réponse inattendue de l'API » | Vérifie l'URL (elle doit finir par `/exec`) et que l'accès est sur **Tout le monde** |
 | « Mot de passe incorrect » | Vérifie `APP_PASSWORD` dans les propriétés du script |
 | L'Agenda ne se met pas à jour | Relance `testerConfiguration` et lis le journal. Vérifie `CALENDAR_ID` |
-| Pas de notifications | Vérifie que tu es abonné au même topic dans l'app ntfy et que `installerRappels` a été exécuté |
+| Pas de notifications | Active-les dans l'app : ⚙︎ → Notifications (APK). Google Agenda envoie aussi ses propres rappels |
 | L'app ne prend pas une mise à jour | **⚙︎ → Forcer la mise à jour de l'app** |
