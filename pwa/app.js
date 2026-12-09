@@ -9,12 +9,24 @@ const HOUR_TYPE = 'Événement (Heure)';
 const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', draft: 'yd_draft', notif: 'yd_notif', outbox: 'yd_outbox', ui: 'yd_ui' };
 const MAX_IMG = 45000;
 const DAILY = 'Notes du jour';
+const MODS_DEFAULT = { home: false, daynotes: true, journal: true, insights: true, long: true, recurring: true, mail: true, search: true, pc: true, keys: true };
 const UI_DEFAULT = { start: 'auto', pp: ['h', 'eve', 'd1', 'j1', 'd7', 'd30'], hours: 4, eve: '20:00', autoImg: false };
 function uiCfg() {
   const c = store.get(KEY.ui, {});
-  return Object.assign({}, UI_DEFAULT, c, { pp: Array.isArray(c.pp) ? c.pp : UI_DEFAULT.pp });
+  return Object.assign({}, UI_DEFAULT, c, { pp: Array.isArray(c.pp) ? c.pp : UI_DEFAULT.pp, mods: Object.assign({}, MODS_DEFAULT, c.mods) });
 }
-const SERVER_VERSION = 6; // numéro attendu dans Code.gs (const VERSION)
+const modOn = k => uiCfg().mods[k] !== false;
+const TAB_MOD = { home: 'home', daynotes: 'daynotes', journal: 'journal', long: 'long' };
+
+/** Affiche ou masque onglets et options selon les modules activés. */
+function applyModules() {
+  $$('#tabs button').forEach(b => { b.hidden = TAB_MOD[b.dataset.tab] ? !modOn(TAB_MOD[b.dataset.tab]) : false; });
+  if (TAB_MOD[state.tab] && !modOn(TAB_MOD[state.tab])) state.tab = 'jour';
+  document.body.classList.toggle('pc-side', modOn('pc'));
+  const rl = $('#rec-label');
+  if (rl) rl.hidden = !modOn('recurring');
+}
+const SERVER_VERSION = 7; // numéro attendu dans Code.gs (const VERSION)
 
 // ---------- stockage local (protégé : peut échouer en navigation privée) ----------
 const store = {
@@ -29,6 +41,7 @@ const state = {
   journal: [],
   mails: [],
   serverVersion: null,
+  serverMods: null,
   syncedAt: null,
   tab: store.get(KEY.tab, 'jour'),
   search: '',
@@ -110,9 +123,26 @@ function catStyle(gt) {
 const relances = it => parseInt(parseFloat(it.compteur_relance), 10) || 0;
 
 // ---------- filtrage ----------
+const searchTerm = () => state.search.trim();
+const searchActive = () => !!searchTerm() && modOn('search');
+/** Recherche partout (actifs et archives). « photo: mot » ne garde que les notes avec photo. */
+function searchHtml() {
+  let q = searchTerm().toLowerCase();
+  const onlyPhoto = /^photo:/.test(q);
+  if (onlyPhoto) q = q.replace(/^photo:\s*/, '');
+  const hit = it => (!onlyPhoto || it.has_image) && (!q || [it.titre, it.contenu, it.gros_titre].some(v => String(v || '').toLowerCase().includes(q)));
+  const res = state.items.filter(hit);
+  const act = res.filter(it => it.status === 'En cours');
+  const old = res.filter(it => it.status !== 'En cours');
+  let html = `<div class="banner">🔍 ${res.length} résultat${res.length > 1 ? 's' : ''} pour « ${esc(searchTerm())} » dans tous les onglets <span class="muted">(astuce : photo: mot)</span></div>`;
+  if (act.length) html += `<h2 class="section-title">En cours · ${act.length}</h2>` + cards(act);
+  if (old.length) html += `<h2 class="section-title">Archive · ${old.length}</h2>` + cards(old.slice(0, 60));
+  return res.length ? html : html + empty('🔍', 'Aucun résultat.');
+}
+
 function filtered() {
   const q = state.search.trim().toLowerCase();
-  if (!q) return state.items;
+  if (!q || searchActive()) return state.items;
   return state.items.filter(it => [it.titre, it.contenu, it.gros_titre].some(v => String(v || '').toLowerCase().includes(q)));
 }
 const isNote = it => it.status === 'En cours' && it.type === 'Note';
@@ -156,7 +186,7 @@ function cardHtml(it, opts = {}) {
       <span class="card-cat">${emoji} ${esc(it.gros_titre)}</span>
       ${n > 0 ? `<span class="card-relances">⚠️ ${n} report${n > 1 ? 's' : ''}</span>` : ''}
     </div>
-    <h3>${dt ? (dayOnly ? '📌' : '⏰') : (it.liste === 'long' ? '📋' : it.liste === 'jour' ? '🗒️' : '📝')} ${esc(it.titre)}</h3>
+    <h3>${dt && it.recurrence && modOn('recurring') ? '🔁 ' : ''}${dt ? (dayOnly ? '📌' : '⏰') : (it.liste === 'long' ? '📋' : it.liste === 'jour' ? '🗒️' : '📝')} ${esc(it.titre)}</h3>
     ${it.contenu ? `<p class="card-body">${esc(it.contenu)}</p>` : ''}
     ${procra && active ? '<div class="card-procra">🚨 STOP PROCRASTINATION ! 🚨</div>' : ''}
     ${dt ? `<div class="card-date">📅 ${fmtDt(dt, dayOnly)}</div>` : ''}
@@ -167,7 +197,7 @@ function cardHtml(it, opts = {}) {
       ${active ? activeButtons(it, dt) : '<button class="btn sm" data-act="restore">🔄 Restaurer</button>'}
       <span class="spacer"></span>
       ${it.has_image && !img ? '<button class="btn sm" data-act="img" title="Voir la photo">📷</button>' : ''}
-      <button class="btn sm" data-act="mail" title="M'envoyer par e-mail">✉️</button>
+      ${modOn('mail') ? '<button class="btn sm" data-act="mail" title="M\'envoyer par e-mail">✉️</button>' : ''}
       <button class="btn sm" data-act="edit" title="Modifier">✏️</button>
     </div>
   </article>`;
@@ -219,6 +249,7 @@ function groupByDay(rows) {
 
 function render() {
   setTimeout(autoLoadImages, 0);
+  applyModules();
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
   const list = filtered();
   const now = new Date();
@@ -231,11 +262,13 @@ function render() {
   $('#tabs [data-tab=jour] .count').textContent = (overdue.length + todays.length) || '';
   const dn = dayNotes(state.items);
   $('#tabs [data-tab=daynotes] .count').textContent = cleanupDue(dn) ? dn.length : '';
-  $('#quick-form').hidden = state.tab !== 'daynotes';
+  $('#quick-form').hidden = state.tab !== 'daynotes' || !modOn('daynotes');
   $('#tabs [data-tab=journal] .count').textContent = journalDue() || morningDue() ? '1' : '';
 
   let html = '';
-  switch (state.tab) {
+  if (searchActive()) html = searchHtml();
+  else switch (state.tab) {
+    case 'home': html = renderHome(overdue, todays); break;
     case 'jour':
       if (overdue.length) html += `<h2 class="section-title danger">En retard · ${overdue.length}</h2>` + cards(overdue, { overdue: true });
       if (todays.length) html += `<h2 class="section-title">Aujourd'hui · ${dayLabel(now)}</h2>` + cards(todays);
@@ -312,7 +345,7 @@ function byFolderHtml(items) {
 
 function reviewBanner(n) {
   const cfg = notifCfg();
-  if (cfg.review.on && cfg.review.next) {
+  if (cfg.review.on && cfg.review.next && modOn('long')) {
     const d = new Date(cfg.review.next);
     const every = { 1: 'tous les jours', 3: 'tous les 3 jours', 7: 'chaque semaine', 14: 'toutes les 2 semaines', 30: 'chaque mois' }[cfg.review.days] || `tous les ${cfg.review.days} jours`;
     return `<div class="banner">🔔 Revue <b>${every}</b> · prochain rappel : ${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} à ${pad(d.getHours())}:${pad(d.getMinutes())}</div>`;
@@ -507,6 +540,7 @@ async function refresh(silent) {
     const res = await api('list');
     state.items = res.items;
     state.serverVersion = res.version || 0;
+    if (res.modules) state.serverMods = res.modules;
     if (res.journal) state.journal = res.journal;
     if (res.mails) state.mails = res.mails;
     state.syncedAt = Date.now();
@@ -538,9 +572,60 @@ function optimistic(id, change, action, data, undoMsg) {
   if (undoMsg) toast(navigator.onLine === false ? savedMsg('') : undoMsg.text, undoMsg.undo);
 }
 
+/** Prochaine date d'une tâche récurrente (jamais dans le passé). */
+function nextOccurrence(it) {
+  const due = parseDt(it.echeance);
+  if (!due) return null;
+  const today = startOfDay(new Date());
+  let d = new Date(due);
+  const wantDay = due.getDate();
+  for (let guard = 0; guard < 4000; guard++) {
+    switch (it.recurrence) {
+      case 'daily': d = addDays(d, 1); break;
+      case 'weekdays': do { d = addDays(d, 1); } while (d.getDay() === 0 || d.getDay() === 6); break;
+      case 'weekly': d = addDays(d, 7); break;
+      case 'biweekly': d = addDays(d, 14); break;
+      case 'monthly': {
+        const first = new Date(d.getFullYear(), d.getMonth() + 1, 1, d.getHours(), d.getMinutes());
+        first.setDate(Math.min(wantDay, new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()));
+        d = first;
+        break;
+      }
+      case 'yearly': d = new Date(d.getFullYear() + 1, d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()); break;
+      default: return null;
+    }
+    if (d >= today) return d;
+  }
+  return null;
+}
+
+function spawnNext(it) {
+  const d = nextOccurrence(it);
+  if (!d) return null;
+  const stamp = `${ymd(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
+  const payload = { gros_titre: it.gros_titre, titre: it.titre, contenu: it.contenu, echeance: stamp, liste: '', recurrence: it.recurrence, google_type: it.google_type === DAY_TYPE ? DAY_TYPE : HOUR_TYPE };
+  const local = Object.assign({ id: 'tmp-' + Date.now() + Math.random().toString(36).slice(2, 6), status: 'En cours', compteur_relance: '0', date_archive: '', cal_event_id: '', has_image: false, type: 'Task', cree_le: nowLocal() }, payload);
+  upsertLocal(local);
+  queueWrite('save', { item: payload }, local.id);
+  return { id: local.id, gros_titre: it.gros_titre, titre: it.titre, echeance: stamp, from: it.id, label: dayLabel(d) };
+}
+
 function complete(id) {
-  optimistic(id, it => { it.status = 'Terminé'; it.date_archive = ymd(new Date()); }, 'complete', {},
-    { text: '✅ Terminé', undo: () => restore(id) });
+  const it = state.items.find(x => String(x.id) === String(id));
+  let spawned = null;
+  const recur = !!(it && it.recurrence && it.echeance && modOn('recurring'));
+  optimistic(id, x => { x.status = 'Terminé'; x.date_archive = ymd(new Date()); }, 'complete', {},
+    {
+      text: recur ? '✅ Terminé · 🔁 prochaine occurrence créée' : '✅ Terminé',
+      undo: () => {
+        restore(id);
+        if (spawned) {
+          const dup = state.items.find(x => x.id === spawned.id) || state.items.find(x => x.id !== spawned.from && x.status === 'En cours' && x.gros_titre === spawned.gros_titre && x.titre === spawned.titre && x.echeance === spawned.echeance);
+          if (dup) removeItem(dup, false);
+        }
+      },
+    });
+  if (recur) spawned = spawnNext(it);
 }
 function restore(id) {
   optimistic(id, it => { it.status = 'En cours'; it.date_archive = ''; }, 'restore', {});
@@ -682,6 +767,7 @@ function openForm(item, preset) {
   f.titre.value = src.titre || '';
   f.contenu.value = src.contenu || '';
   f.liste.value = src.liste || '';
+  f.recurrence.value = src.recurrence || '';
   const dt = parseDt(src.echeance);
   f.date.value = dt ? ymd(dt) : (src.date || '');
   f.heure.value = dt ? `${pad(dt.getHours())}:${pad(dt.getMinutes())}` : (src.heure || '08:00');
@@ -712,7 +798,7 @@ function saveDraft() {
   const f = $('#item-form');
   store.set(KEY.draft, {
     gros_titre: f.gros_titre.value, titre: f.titre.value, contenu: f.contenu.value,
-    date: f.date.value, heure: f.heure.value, liste: f.liste.value,
+    date: f.date.value, heure: f.heure.value, liste: f.liste.value, recurrence: f.recurrence.value,
     google_type: ($('input[name=google_type]:checked', f) || {}).value,
   });
 }
@@ -755,6 +841,7 @@ async function submitForm(ev) {
   const echeance = f.date.value ? `${f.date.value} ${f.heure.value || '08:00'}:00` : '';
   const payload = {
     gros_titre: gt, titre: ti, contenu: f.contenu.value, echeance, liste: echeance ? '' : f.liste.value,
+    recurrence: echeance && modOn('recurring') ? f.recurrence.value : '',
     google_type: ($('input[name=google_type]:checked', f) || {}).value || HOUR_TYPE,
   };
   if (state.newImage !== undefined) payload.image_b64 = state.newImage;
@@ -928,7 +1015,7 @@ async function syncNotifications() {
       }
     }
 
-    if (cfg.clean.on) {
+    if (cfg.clean.on && modOn('daynotes')) {
       const dn = dayNotes(state.items);
       const [hh, mm] = (cfg.clean.at || '20:00').split(':').map(Number);
       if (dn.length) {
@@ -940,7 +1027,7 @@ async function syncNotifications() {
       }
     }
 
-    if (cfg.morning.on) {
+    if (cfg.morning.on && modOn('journal')) {
       const [mh, mm] = (cfg.morning.at || '07:30').split(':').map(Number);
       const doneToday = mDone(jEntry(ymd(now)));
       for (let k = 0; k < 14; k++) {
@@ -950,7 +1037,7 @@ async function syncNotifications() {
       }
     }
 
-    if (cfg.journal.on) {
+    if (cfg.journal.on && modOn('journal')) {
       const [jh, jm] = (cfg.journal.at || '21:00').split(':').map(Number);
       const todayDone = jDone(jEntry(ymd(now)));
       for (let k = 0; k < 14; k++) {
@@ -1091,6 +1178,64 @@ function morningDue() {
   return now >= new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 0, mm || 0) && now.getHours() < 14;
 }
 
+function renderHome(overdue, todays) {
+  const dn = dayNotes(state.items);
+  const lt = longItems(state.items);
+  const tile = (go, n, label, alert) => `<button class="tile ${alert ? 'alert' : ''}" data-go="${go}"><b>${n}</b><span>${label}</span></button>`;
+  const te = jEntry(ymd(new Date()));
+  let html = `<div class="banner">🏠 <b>${dayLabel(new Date())}</b></div><div class="tiles">`;
+  html += tile('jour', overdue.length, 'en retard', overdue.length > 0);
+  html += tile('jour', todays.length, "à faire aujourd'hui", false);
+  if (modOn('daynotes')) html += tile('daynotes', dn.length, 'notes à trier', cleanupDue(dn));
+  if (modOn('long')) html += tile('long', lt.length, 'long terme', false);
+  if (modOn('journal')) {
+    html += tile('journal', mDone(te) ? '✅' : '☀️', mDone(te) ? 'check-up fait' : 'check-up du matin', morningDue());
+    html += tile('journal', jDone(te) ? '✅' : '🌙', jDone(te) ? 'journal rempli' : 'journal du soir', journalDue());
+  }
+  html += '</div>';
+  if (overdue.length) html += `<h2 class="section-title danger">En retard · ${overdue.length}</h2>` + cards(overdue, { overdue: true });
+  if (todays.length) html += `<h2 class="section-title">Aujourd'hui · ${todays.length}</h2>` + cards(todays);
+  if (!overdue.length && !todays.length) html += empty('🎉', "Rien de prévu aujourd'hui.");
+  return html;
+}
+
+// ---------- tendances du journal ----------
+const mean = arr => (arr.length ? arr.reduce((x, y) => x + y, 0) / arr.length : null);
+function insightsHtml() {
+  const E = state.journal.filter(e => e.date);
+  if (E.length < 7) return `<div class="jstats"><b>🔎 Tendances</b><span class="muted small">Il faut au moins 7 jours dans le journal (tu en as ${E.length}).</span></div>`;
+  const out = [];
+  const vals = (A, k) => A.map(e => +e[k]).filter(Boolean);
+  const cmp = (icon, A, B, key, nA, nB) => {
+    const a1 = mean(vals(A, key)), b1 = mean(vals(B, key));
+    if (A.length < 3 || B.length < 3 || a1 === null || b1 === null || Math.abs(a1 - b1) < 0.4) return;
+    out.push(`${icon} ${SCALES[key].label} : <b>${a1.toFixed(1)}</b> ${nA} (${A.length} j) contre <b>${b1.toFixed(1)}</b> ${nB} (${B.length} j)`);
+  };
+  const sleep = e => gap(e.coucher_reel, e.eveil || e.reveil);
+  const long7 = E.filter(e => sleep(e) !== null && sleep(e) >= 420), short7 = E.filter(e => sleep(e) !== null && sleep(e) < 420);
+  ['fatigue', 'humeur'].forEach(k => cmp('😴', long7, short7, k, 'après ≥ 7h de nuit', 'après une nuit plus courte'));
+  const late = E.filter(e => (gap(e.coucher_prevu, e.coucher_reel) ?? -1) >= 30), ontime = E.filter(e => gap(e.coucher_prevu, e.coucher_reel) !== null && gap(e.coucher_prevu, e.coucher_reel) < 30);
+  cmp('🕛', ontime, late, 'lever', "quand tu t'endors à l'heure", "quand tu t'endors 30 min+ trop tard");
+  const bad = E.filter(e => e.cauchemar === '1'), calm = E.filter(e => e.cauchemar === '0');
+  cmp('😱', calm, bad, 'humeur', 'sans mauvais rêve', 'après un mauvais rêve');
+  const pan = E.filter(e => e.panique === '1'), nopan = E.filter(e => e.panique === '0');
+  cmp('😨', nopan, pan, 'stress', 'sans panique au réveil', 'avec panique au réveil');
+  const both = E.filter(e => +e.stress && +e.travail);
+  if (both.length >= 7) {
+    const xs = both.map(e => +e.travail), ys = both.map(e => +e.stress), mx = mean(xs), my = mean(ys);
+    const num = xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0);
+    const den = Math.sqrt(xs.reduce((s, x) => s + (x - mx) ** 2, 0) * ys.reduce((s, y) => s + (y - my) ** 2, 0));
+    const r = den ? num / den : 0;
+    if (Math.abs(r) >= 0.4) out.push(`💼 ${r > 0 ? 'Plus ta charge de travail monte, plus ton stress monte' : 'Ta charge de travail et ton stress évoluent en sens inverse'} (corrélation ${r.toFixed(2)})`);
+  }
+  const byDay = {};
+  E.forEach(e => { const d = parseDt(e.date).getDay(); if (+e.humeur) (byDay[d] = byDay[d] || []).push(+e.humeur); });
+  const ranked = Object.keys(byDay).filter(d => byDay[d].length >= 2).map(d => ({ d: +d, m: mean(byDay[d]) })).sort((x, y) => y.m - x.m);
+  const DN = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  if (ranked.length >= 3) out.push(`📆 Humeur : meilleur jour <b>${DN[ranked[0].d]}</b> (${ranked[0].m.toFixed(1)}), plus dur <b>${DN[ranked[ranked.length - 1].d]}</b> (${ranked[ranked.length - 1].m.toFixed(1)})`);
+  return `<div class="jstats"><b>🔎 Tendances</b>${out.length ? out.map(t => `<div class="insight">${t}</div>`).join('') : '<span class="muted small">Rien de marquant pour l\'instant : continue à remplir ton journal.</span>'}</div>`;
+}
+
 function renderJournal() {
   const today = ymd(new Date());
   const te = jEntry(today);
@@ -1120,6 +1265,7 @@ function renderJournal() {
     ${SKEYS.map(k => stat(k, SCALES[k].label)).join('')}
     <div class="muted small">30 derniers jours · moyennes sur 7 jours${out !== null ? ` · sortie du lit : ${fmtGap(out)} après le réveil` : ''}${late !== null ? ` · endormissement : ${fmtGap(late)} vs prévu` : ''}${nmKnown ? ` · 😱 mauvais rêves : ${nm}/${nmKnown}` : ''}${npKnown ? ` · 😨 paniques : ${np}/${npKnown}` : ''}</div>
   </div>`;
+  if (modOn('insights')) html += insightsHtml();
   const rows = state.journal.filter(e => e.date).slice(0, 60);
   if (!rows.length) return html + empty('🌙', 'Ton journal est vide. Remplis ta première journée !');
   return html + '<h2 class="section-title">Historique</h2>' + rows.map(e => {
@@ -1289,8 +1435,44 @@ function openTpl() {
   if (!$('#mailtpl-dialog').open) $('#mailtpl-dialog').showModal();
 }
 
+function fillHours(sel, from, to, cur) {
+  sel.innerHTML = Array.from({ length: to - from + 1 }, (_, i) => from + i).map(h => `<option value="${h}">${pad(h)}h</option>`).join('');
+  sel.value = String(cur);
+}
+
+function initServerMods() {
+  const m = state.serverMods;
+  $('#srv-info').textContent = m ? 'Réglages enregistrés dans Apps Script (déclencheurs automatiques).' : 'Mets à jour Apps Script (version 7) pour activer ces options.';
+  ['#srv-dm', '#srv-dm-h', '#srv-de', '#srv-de-h', '#srv-bk', '#btn-recap'].forEach(s => { $(s).disabled = !m; });
+  const c = m || { digestMorning: { on: false, hour: 7 }, digestEvening: { on: false, hour: 20 }, backup: { on: false } };
+  fillHours($('#srv-dm-h'), 5, 11, c.digestMorning.hour);
+  fillHours($('#srv-de-h'), 17, 23, c.digestEvening.hour);
+  $('#srv-dm').checked = c.digestMorning.on;
+  $('#srv-de').checked = c.digestEvening.on;
+  $('#srv-bk').checked = c.backup.on;
+}
+
+async function saveServerMods() {
+  const config = {
+    digestMorning: { on: $('#srv-dm').checked, hour: +$('#srv-dm-h').value },
+    digestEvening: { on: $('#srv-de').checked, hour: +$('#srv-de-h').value },
+    backup: { on: $('#srv-bk').checked },
+  };
+  try {
+    const res = await api('modules_save', { config });
+    state.serverMods = res.modules;
+    saveCache();
+    toast('✅ Réglages Apps Script enregistrés');
+  } catch (e) {
+    toast('⚠️ ' + (e.network ? 'Il faut une connexion pour changer ces réglages' : e.message + ' (si on te demande une autorisation, exécute installerRappels dans l\'éditeur Apps Script)'));
+    initServerMods();
+  }
+}
+
 function initUi() {
   const u = uiCfg();
+  $$('[data-mod]').forEach(c => { c.checked = modOn(c.dataset.mod); });
+  initServerMods();
   $('#ui-start').value = u.start;
   $('#ui-hours').value = u.hours;
   $('#ui-eve').value = u.eve;
@@ -1305,13 +1487,28 @@ function saveUi() {
     eve: $('#ui-eve').value || '20:00',
     autoImg: $('#ui-img').checked,
     pp: $$('[data-pp]').filter(c => c.checked).map(c => c.dataset.pp),
+    mods: Object.fromEntries($$('[data-mod]').map(c => [c.dataset.mod, c.checked])),
   });
+  scheduleNotifSync();
   render();
 }
 
 function bindJournalMail() {
   ['#ui-start', '#ui-hours', '#ui-eve', '#ui-img'].forEach(s => $(s).addEventListener('change', saveUi));
   $$('[data-pp]').forEach(c => c.addEventListener('change', saveUi));
+  $$('[data-mod]').forEach(c => c.addEventListener('change', saveUi));
+  ['#srv-dm', '#srv-dm-h', '#srv-de', '#srv-de-h', '#srv-bk'].forEach(s => $(s).addEventListener('change', saveServerMods));
+  $('#btn-recap').addEventListener('click', async () => {
+    try {
+      const r = await api('recap_send', { kind: new Date().getHours() < 14 ? 'matin' : 'soir' });
+      toast(`📬 Récap envoyé à ${r.sent}`);
+    } catch (e) { toast('⚠️ ' + e.message); }
+  });
+  $('#main').addEventListener('click', ev => {
+    const g = ev.target.closest('[data-go]');
+    const b = g && $(`#tabs [data-tab="${g.dataset.go}"]`);
+    if (b && !b.hidden) b.click();
+  });
   // échelles d'émojis
   $$('#journal-form .scale').forEach(box => {
     const key = box.dataset.key;
@@ -1379,6 +1576,57 @@ function bindJournalMail() {
     renderTplList();
     toast(savedMsg('✅ Modèle enregistré'));
   });
+}
+
+// ---------- raccourcis clavier (PC) et liens profonds (widget / raccourcis Android) ----------
+function switchTab(t) {
+  state.tab = t;
+  store.set(KEY.tab, t);
+  render();
+}
+
+function quickNoteFocus() {
+  if (modOn('daynotes')) {
+    switchTab('daynotes');
+    setTimeout(() => $('#quick-text').focus(), 150);
+  } else {
+    openForm(null, { liste: 'jour', gros_titre: DAILY });
+  }
+}
+
+function bindKeys() {
+  document.addEventListener('keydown', ev => {
+    if (!state.cfg || !modOn('keys') || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (document.querySelector('dialog[open]')) return;
+    const k = ev.key.toLowerCase();
+    if (k === 'n') { ev.preventDefault(); $('#fab').click(); }
+    else if (k === 'q') { ev.preventDefault(); quickNoteFocus(); }
+    else if (k === '/') { ev.preventDefault(); $('#search').focus(); }
+    else if (k === 'j' && modOn('journal')) { ev.preventDefault(); switchTab('journal'); openJournal(); }
+    else if (k === 'r') { ev.preventDefault(); refresh(); }
+    else if (k === '?') toast('⌨️ N nouvelle · Q note rapide · / chercher · J journal · R actualiser · 1-9 onglets', undefined);
+    else if (/^[1-9]$/.test(k)) {
+      const b = $$('#tabs button').filter(x => !x.hidden)[+k - 1];
+      if (b) b.click();
+    }
+  });
+}
+
+function handleDeepLink(url) {
+  if (!url || !state.cfg) return;
+  const what = String(url).replace(/^[a-z]+:\/\//i, '').split(/[?#/]/)[0];
+  if (what === 'note') quickNoteFocus();
+  else if (what === 'journal' && modOn('journal')) { switchTab('journal'); openJournal(); }
+  else if (what === 'morning' && modOn('journal')) { switchTab('journal'); openMorning(); }
+}
+
+function bindDeepLinks() {
+  const C = window.Capacitor;
+  const App = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.App;
+  if (!App) return;
+  App.addListener('appUrlOpen', ev => handleDeepLink(ev && ev.url));
+  App.getLaunchUrl().then(r => { if (r && r.url) setTimeout(() => handleDeepLink(r.url), 500); }).catch(() => {});
 }
 
 // ---------- événements ----------
@@ -1511,6 +1759,8 @@ function bind() {
 bind();
 bindJournalMail();
 bindNotifs();
+bindKeys();
+bindDeepLinks();
 // Sur grand écran (bureau), l'app s'ouvre sur « Notes du jour ». Une notification (APK) choisit elle-même son onglet.
 {
   const u = uiCfg();

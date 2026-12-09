@@ -299,3 +299,23 @@ select {
 .inline { display: flex; gap: 8px; align-items: center; }
 .inline input { flex: 1; min-width: 0; }
 .yn { display: grid; gap: 6px; }
+
+/* ---------- Accueil, modules, PC ---------- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; text-align: left; cursor: pointer; box-shadow: var(--shadow); }
+.tile b { display: block; font-size: 1.5rem; line-height: 1.2; }
+.tile span { color: var(--muted); font-size: .85rem; }
+.tile.alert { border-color: var(--procra); background: var(--procra-bg); }
+.inline select { width: 6rem; flex: none; }
+.insight { margin: 4px 0; font-size: .92rem; }
+@media (min-width: 900px) {
+  body.pc-side .tabs {
+    position: fixed; top: 65px; left: 0; bottom: 0; width: 210px; flex-direction: column; align-items: stretch;
+    gap: 2px; padding: 14px 10px; border-bottom: 0; border-right: 1px solid var(--line); overflow-y: auto; z-index: 5;
+  }
+  body.pc-side .tabs button { justify-content: flex-start; border-bottom: 0; border-left: 3px solid transparent; border-radius: 8px; padding: 10px 12px; }
+  body.pc-side .tabs button.active { border-left-color: var(--ink); background: var(--surface); }
+  body.pc-side .tabs .count { margin-left: auto; }
+  body.pc-side main, body.pc-side .quick, body.pc-side .sync { margin-left: 210px; }
+  body.pc-side .cards { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
+}

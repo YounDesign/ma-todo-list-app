@@ -40,6 +40,7 @@
     </header>
 
     <nav class="tabs" id="tabs">
+      <button data-tab="home"><span class="ico">🏠</span><span class="lbl">Accueil</span></button>
       <button data-tab="daynotes"><span class="ico">🗒️</span><span class="lbl">Notes du jour</span><b class="count warn"></b></button>
       <button data-tab="jour"><span class="ico">☀️</span><span class="lbl">Jour</span><b class="count"></b></button>
       <button data-tab="semaine"><span class="ico">📅</span><span class="lbl">Semaine</span></button>
@@ -86,6 +87,17 @@
           <input name="heure" type="time" value="08:00">
         </label>
       </div>
+      <label id="rec-label">🔁 Répéter <small>(avec une date)</small>
+        <select name="recurrence">
+          <option value="">Jamais</option>
+          <option value="daily">Tous les jours</option>
+          <option value="weekdays">Jours ouvrés (lun-ven)</option>
+          <option value="weekly">Chaque semaine</option>
+          <option value="biweekly">Toutes les 2 semaines</option>
+          <option value="monthly">Chaque mois</option>
+          <option value="yearly">Chaque année</option>
+        </select>
+      </label>
       <label>Rangement <small>(si pas de date)</small>
         <select name="liste">
           <option value="">📝 Note</option>
@@ -118,6 +130,27 @@
   <dialog id="settings-dialog" class="sheet">
     <h2>Réglages</h2>
     <p class="muted small">API : <span id="set-api" class="mono"></span></p>
+    <h3 class="set-title">🧩 Modules <small class="muted">(activer / désactiver)</small></h3>
+    <div class="nt-box">
+      <label class="check-row"><input type="checkbox" data-mod="home"><span>🏠 Accueil : tableau de bord du jour</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="daynotes"><span>🗒️ Notes du jour et ménage du soir</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="journal"><span>🌙 Journal et check-up du matin</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="insights"><span>🔎 Tendances du journal</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="long"><span>📋 Liste long terme et revue</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="recurring"><span>🔁 Tâches récurrentes</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="mail"><span>✉️ Envoyer une note par e-mail</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="search"><span>🔍 Recherche partout (archives comprises)</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="pc"><span>🖥️ Mise en page PC (menu à gauche)</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="keys"><span>⌨️ Raccourcis clavier (touche ? pour la liste)</span></label>
+    </div>
+    <h3 class="set-title">📬 Récap e-mail et sauvegarde <small class="muted">(Apps Script)</small></h3>
+    <div class="nt-box">
+      <p id="srv-info" class="muted small"></p>
+      <div class="inline"><label class="check-row"><input type="checkbox" id="srv-dm"><span>Récap du matin à</span></label><select id="srv-dm-h"></select></div>
+      <div class="inline"><label class="check-row"><input type="checkbox" id="srv-de"><span>Récap du soir à</span></label><select id="srv-de-h"></select></div>
+      <label class="check-row"><input type="checkbox" id="srv-bk"><span>Sauvegarde du Sheet chaque dimanche (4 copies gardées)</span></label>
+      <button id="btn-recap" type="button" class="btn">📬 Envoyer un récap maintenant</button>
+    </div>
     <h3 class="set-title">⚙︎ Affichage et boutons</h3>
     <div class="nt-box">
       <label>Ouvrir l'app sur

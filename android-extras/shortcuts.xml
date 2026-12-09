@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="note" android:enabled="true"
+        android:shortcutShortLabel="@string/sc_note" android:shortcutLongLabel="@string/sc_note_long">
+        <intent android:action="android.intent.action.VIEW" android:data="youndesign://note"
+            android:targetPackage="fr.youndesign.pkm" android:targetClass="fr.youndesign.pkm.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="journal" android:enabled="true"
+        android:shortcutShortLabel="@string/sc_journal" android:shortcutLongLabel="@string/sc_journal_long">
+        <intent android:action="android.intent.action.VIEW" android:data="youndesign://journal"
+            android:targetPackage="fr.youndesign.pkm" android:targetClass="fr.youndesign.pkm.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="morning" android:enabled="true"
+        android:shortcutShortLabel="@string/sc_morning" android:shortcutLongLabel="@string/sc_morning_long">
+        <intent android:action="android.intent.action.VIEW" android:data="youndesign://morning"
+            android:targetPackage="fr.youndesign.pkm" android:targetClass="fr.youndesign.pkm.MainActivity" />
+    </shortcut>
+</shortcuts>

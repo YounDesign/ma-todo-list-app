@@ -23,9 +23,11 @@
 
 const COLS = ['id', 'status', 'date_archive', 'image_b64', 'notif_sent', 'gros_titre', 'titre',
   'echeance', 'contenu', 'type', 'cal_event_id', 'google_type', 'compteur_relance',
-  'liste', 'cree_le']; // liste : '' (note) | 'long' (liste long terme) | 'jour' (note du jour)
+  'liste', 'cree_le', 'recurrence']; // recurrence : '' | daily | weekdays | weekly | biweekly | monthly | yearly
+// liste : '' (note) | 'long' (liste long terme) | 'jour' (note du jour)
 const LISTES = ['long', 'jour'];
-const VERSION = 6; // l'app compare ce numéro pour t'avertir si Apps Script n'est pas à jour
+const RECURRENCES = ['daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'yearly'];
+const VERSION = 7; // l'app compare ce numéro pour t'avertir si Apps Script n'est pas à jour
 const TZ = 'Europe/Paris';
 const DAY_TYPE = 'Tâche (Journée)';
 const HOUR_TYPE = 'Événement (Heure)';
@@ -82,7 +84,7 @@ const ACTIONS = {
       if (!o.gros_titre && !o.titre) return;
       items.push(public_(o));
     });
-    return { items: items, journal: journalRows_(), mails: mailRows_(), version: VERSION, now: nowStr_() };
+    return { items: items, journal: journalRows_(), mails: mailRows_(), version: VERSION, modules: modulesConfig_(), now: nowStr_() };
   }),
 
   /** La photo d'un élément, chargée seulement quand on la demande. */
@@ -108,6 +110,7 @@ const ACTIONS = {
       type: ech ? 'Task' : 'Note',
       google_type: it.google_type === DAY_TYPE ? DAY_TYPE : HOUR_TYPE,
     };
+    if (it.recurrence !== undefined) fields.recurrence = ech && RECURRENCES.indexOf(it.recurrence) !== -1 ? it.recurrence : '';
     if (ech) fields.liste = ''; // une tâche datée n'est dans aucune liste
     else if (it.liste !== undefined) fields.liste = LISTES.indexOf(it.liste) !== -1 ? it.liste : '';
     if (it.image_b64 !== undefined && it.image_b64 !== null) {
@@ -233,6 +236,22 @@ const ACTIONS = {
     }
     MailApp.sendEmail({ to: to, subject: subject, body: String(req.body || '').trim() || '(message vide)', name: 'YounDesign', attachments: attachments });
     return { sent: to, photo: attachments.length > 0, quota: MailApp.getRemainingDailyQuota() };
+  },
+
+  // ----- Modules côté serveur : récap e-mail et sauvegarde (déclencheurs Apps Script) -----
+  modules_save: (req) => withLock_(() => {
+    const c = normModules_(req.config || {});
+    PropertiesService.getScriptProperties().setProperty('MODULES', JSON.stringify(c));
+    syncTriggers_(c);
+    return { modules: c };
+  }),
+
+  recap_send: (req) => {
+    const to = ownEmail_();
+    if (!to) throw new Error('Adresse introuvable : renseigne RAPPEL_EMAIL dans les propriétés du script');
+    const r = recap_(req.kind === 'matin' ? 'matin' : 'soir');
+    MailApp.sendEmail({ to: to, subject: r.subject, body: r.body, name: 'YounDesign' });
+    return { sent: to };
   },
 
   delete: (req) => withLock_(() => {
@@ -454,6 +473,119 @@ function mailRows_() {
 function ownEmail_() {
   return prop_('RAPPEL_EMAIL') || Session.getEffectiveUser().getEmail() || '';
 }
+
+// ---------------------------------------------------------------------------
+// Modules serveur : récap e-mail et sauvegarde hebdomadaire
+// ---------------------------------------------------------------------------
+
+function normModules_(c) {
+  const h = (v, d, lo, hi) => { const n = parseInt(v, 10); return n >= lo && n <= hi ? n : d; };
+  return {
+    digestMorning: { on: !!(c.digestMorning && c.digestMorning.on), hour: h(c.digestMorning && c.digestMorning.hour, 7, 0, 23) },
+    digestEvening: { on: !!(c.digestEvening && c.digestEvening.on), hour: h(c.digestEvening && c.digestEvening.hour, 20, 0, 23) },
+    backup: { on: !!(c.backup && c.backup.on) },
+  };
+}
+
+function modulesConfig_() {
+  let c = {};
+  try { c = JSON.parse(prop_('MODULES') || '{}'); } catch (e) { c = {}; }
+  return normModules_(c);
+}
+
+function syncTriggers_(c) {
+  const mine = ['recapMatin', 'recapSoir', 'sauvegardeHebdo'];
+  ScriptApp.getProjectTriggers().forEach(t => {
+    if (mine.indexOf(t.getHandlerFunction()) !== -1) ScriptApp.deleteTrigger(t);
+  });
+  if (c.digestMorning.on) ScriptApp.newTrigger('recapMatin').timeBased().everyDays(1).atHour(c.digestMorning.hour).create();
+  if (c.digestEvening.on) ScriptApp.newTrigger('recapSoir').timeBased().everyDays(1).atHour(c.digestEvening.hour).create();
+  if (c.backup.on) ScriptApp.newTrigger('sauvegardeHebdo').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(3).create();
+}
+
+function recapMatin() { sendRecap_('matin'); }
+function recapSoir() { sendRecap_('soir'); }
+
+function sendRecap_(kind) {
+  const to = ownEmail_();
+  if (!to) return;
+  const r = recap_(kind);
+  MailApp.sendEmail({ to: to, subject: r.subject, body: r.body, name: 'YounDesign' });
+}
+
+/** Un seul e-mail de synthèse : compteurs et quelques titres, jamais toute la liste. */
+function recap_(kind) {
+  const t = table_();
+  const rows = t.values.map(r => rowObj_(t, r)).filter(o => o.id && o.titre);
+  const open = rows.filter(o => o.status === 'En cours');
+  const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  const tomorrow = Utilities.formatDate(new Date(Date.now() + 86400000), TZ, 'yyyy-MM-dd');
+  const tasks = open.filter(o => o.type === 'Task' && o.echeance).sort((a, b) => a.echeance.localeCompare(b.echeance));
+  const overdue = tasks.filter(o => o.echeance.slice(0, 10) < today);
+  const todays = tasks.filter(o => o.echeance.slice(0, 10) === today);
+  const tomorrows = tasks.filter(o => o.echeance.slice(0, 10) === tomorrow);
+  const doneToday = rows.filter(o => o.status !== 'En cours' && o.date_archive === today).length;
+  const dayNotes = open.filter(o => o.type === 'Note' && o.liste === 'jour').length;
+  const longNotes = open.filter(o => o.type === 'Note' && o.liste === 'long').length;
+  const when = o => (o.google_type === DAY_TYPE ? '' : o.echeance.slice(11, 16) + ' ');
+  const lines = (arr, max) => arr.slice(0, max).map(o => '  • ' + when(o) + o.titre + ' (' + o.gros_titre + ')')
+    .concat(arr.length > max ? ['  … et ' + (arr.length - max) + ' autre' + (arr.length - max > 1 ? 's' : '')] : []);
+  const out = [];
+  const section = (title, arr, max) => { if (arr.length) out.push(title + ' (' + arr.length + ')', ...lines(arr, max), ''); };
+
+  const dateLabel = Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy');
+  if (kind === 'matin') {
+    section('⚠️ En retard', overdue, 5);
+    section("☀️ Aujourd'hui", todays, 8);
+    if (!overdue.length && !todays.length) out.push("☀️ Rien de prévu aujourd'hui.", '');
+    if (tomorrows.length) out.push('📅 Demain : ' + tomorrows.length + ' tâche' + (tomorrows.length > 1 ? 's' : ''), '');
+  } else {
+    out.push('✅ Terminées aujourd\'hui : ' + doneToday, '');
+    section('☀️ Encore ouvertes aujourd\'hui', todays.concat(overdue), 5);
+    section('📅 Demain', tomorrows, 6);
+    const j = journalRows_().filter(e => e.date === today)[0];
+    out.push(j && (j.humeur || j.fatigue || j.commentaire)
+      ? '🌙 Journal : rempli (humeur ' + (j.humeur || '–') + '/5, énergie ' + (j.fatigue || '–') + '/5, stress ' + (j.stress || '–') + '/5)'
+      : '🌙 Journal : pas encore rempli', '');
+  }
+  if (dayNotes) out.push('🗒️ ' + dayNotes + ' note' + (dayNotes > 1 ? 's' : '') + ' du jour à trier');
+  if (longNotes) out.push('📋 ' + longNotes + ' élément' + (longNotes > 1 ? 's' : '') + ' en liste long terme');
+  const url = prop_('APP_URL');
+  if (url) out.push('', 'Ouvrir l\'app : ' + url);
+  return {
+    subject: (kind === 'matin' ? '📬 Récap du matin' : '📬 Récap du soir') + ' · ' + dateLabel,
+    body: out.join('\n').trim(),
+  };
+}
+
+/** Copie les onglets de données dans des onglets masqués « 💾 AAAA-MM-JJ … » et garde les 4 dernières. */
+function sauvegardeHebdo() {
+  const s = sheet_();
+  const stamp = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  const names = [s.sh.getName(), 'Journal', 'Mails'];
+  names.forEach(n => {
+    const sh = s.ss.getSheetByName(n);
+    if (!sh || sh.getLastRow() === 0) return;
+    const copy = sh.copyTo(s.ss);
+    copy.setName(('💾 ' + stamp + ' ' + n).slice(0, 99));
+    copy.hideSheet();
+  });
+  const stamps = [];
+  s.ss.getSheets().forEach(sh => {
+    const m = sh.getName().match(/^💾 (\d{4}-\d{2}-\d{2}) /);
+    if (m && stamps.indexOf(m[1]) === -1) stamps.push(m[1]);
+  });
+  stamps.sort().reverse();
+  const keep = stamps.slice(0, 4);
+  s.ss.getSheets().forEach(sh => {
+    const m = sh.getName().match(/^💾 (\d{4}-\d{2}-\d{2}) /);
+    if (m && keep.indexOf(m[1]) === -1) s.ss.deleteSheet(sh);
+  });
+}
+
+/** À exécuter depuis l'éditeur pour essayer sans attendre. */
+function testerRecap() { sendRecap_('soir'); console.log('Récap envoyé à ' + ownEmail_()); }
+function testerSauvegarde() { sauvegardeHebdo(); console.log('Sauvegarde faite (onglets masqués « 💾 … »)'); }
 
 // ---------------------------------------------------------------------------
 // Google Agenda (service avancé « Calendar » : mêmes identifiants d'événement que Streamlit)

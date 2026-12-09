@@ -97,3 +97,24 @@ Deux onglets sont créés tout seuls dans ton Sheet : **Journal** et **Mails**.
   qui ouvre un petit formulaire : heure de réveil, mauvais rêve, panique. Ces infos rejoignent le journal du jour.
 - Onglet d'ouverture paramétrable (⚙︎).
 - ⚠️ Nouvelle version d'Apps Script à déployer (`VERSION = 6`) : sans elle, l'app affiche un bandeau orange.
+
+## v7 : modules activables
+
+⚙︎ → **🧩 Modules** : chaque fonction s'active ou se désactive (onglets, boutons et notifications suivent).
+Accueil (désactivé par défaut), Notes du jour, Journal, Tendances, Long terme, Récurrence, E-mails, Recherche partout, Mise en page PC, Raccourcis clavier.
+
+- **🏠 Accueil** : compteurs (retard, aujourd'hui, notes à trier, long terme, journal, check-up) et les tâches du jour.
+- **🔁 Récurrence** : « Répéter » dans le formulaire (jours, jours ouvrés, semaine, 2 semaines, mois, année).
+  Quand tu cliques « Fait » dans l'app, la prochaine occurrence est créée (jamais dans le passé).
+  Terminer une tâche depuis Streamlit ne recrée pas la suivante.
+- **🔎 Tendances** (Journal, dès 7 jours) : sommeil ≥ 7h vs plus court, endormissement tardif vs lever,
+  mauvais rêves vs humeur, panique vs stress, charge de travail vs stress, meilleur et plus dur jour de la semaine.
+- **🔍 Recherche partout** : cherche dans tous les onglets, archives comprises ; `photo: mot` ne garde que les notes avec photo.
+- **🖥️ PC** : menu à gauche, cartes plus larges. **⌨️ Raccourcis** : N nouvelle · Q note rapide · / chercher · J journal · R actualiser · 1-9 onglets · ? aide.
+- **📬 Récap e-mail** (⚙︎, côté Apps Script) : un seul e-mail de synthèse (compteurs + quelques titres), matin et/ou soir à l'heure choisie.
+  Bouton « Envoyer un récap maintenant » pour essayer. Si Google demande une autorisation, exécute `installerRappels` dans l'éditeur.
+- **💾 Sauvegarde** : chaque dimanche, copie des onglets de données dans des onglets masqués « 💾 AAAA-MM-JJ … » (4 copies gardées).
+  À essayer tout de suite : exécute `testerSauvegarde` dans l'éditeur.
+- **Android** : maintien long sur l'icône = raccourcis (Note rapide, Journal, Check-up matin) ; widget « Note rapide / Journal »
+  à ajouter depuis les widgets de l'écran d'accueil (à retirer de la même façon). Ils ouvrent l'app directement sur la bonne action.
+- ⚠️ Apps Script : nouvelle version à déployer (`VERSION = 7`).
