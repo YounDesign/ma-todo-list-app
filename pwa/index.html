@@ -118,6 +118,25 @@
   <dialog id="settings-dialog" class="sheet">
     <h2>Réglages</h2>
     <p class="muted small">API : <span id="set-api" class="mono"></span></p>
+    <h3 class="set-title">⚙︎ Affichage et boutons</h3>
+    <div class="nt-box">
+      <label>Ouvrir l'app sur
+        <select id="ui-start">
+          <option value="auto">Auto (bureau : Notes du jour, téléphone : dernier onglet)</option>
+          <option value="daynotes">Toujours Notes du jour</option>
+          <option value="jour">Toujours Jour</option>
+          <option value="last">Toujours le dernier onglet</option>
+        </select>
+      </label>
+      <span class="scale-title">Boutons de report sur les tâches</span>
+      <div class="inline"><label class="check-row"><input type="checkbox" data-pp="h"><span>Dans N heures :</span></label><input type="number" id="ui-hours" min="1" max="72"></div>
+      <div class="inline"><label class="check-row"><input type="checkbox" data-pp="eve"><span>Ce soir à :</span></label><input type="time" id="ui-eve"></div>
+      <label class="check-row"><input type="checkbox" data-pp="d1"><span>Demain 08h</span></label>
+      <label class="check-row"><input type="checkbox" data-pp="j1"><span>+1 jour (même heure)</span></label>
+      <label class="check-row"><input type="checkbox" data-pp="d7"><span>+7 jours</span></label>
+      <label class="check-row"><input type="checkbox" data-pp="d30"><span>+30 jours</span></label>
+      <label class="check-row"><input type="checkbox" id="ui-img"><span>Charger les photos automatiquement</span></label>
+    </div>
     <h3 class="set-title">🔔 Notifications de l'app</h3>
     <p id="nt-info" class="muted small"></p>
     <div id="nt-box" class="nt-box">
@@ -140,6 +159,12 @@
         <label class="check-row"><input type="checkbox" id="nt-clean"><span>Ménage des notes du jour</span></label>
         <label>à
           <input type="time" id="nt-clean-at" value="20:00">
+        </label>
+      </div>
+      <div class="grid2">
+        <label class="check-row"><input type="checkbox" id="nt-morning"><span>Check-up du matin (réveil, rêves)</span></label>
+        <label>à
+          <input type="time" id="nt-morning-at" value="07:30">
         </label>
       </div>
       <div class="grid2">
@@ -175,12 +200,17 @@
       <p class="muted small" style="margin:4px 0 0">Nuit dernière et ce matin</p>
       <div class="grid2">
         <label>🛏️ Coucher prévu <input type="time" name="coucher_prevu"></label>
-        <label>🛏️ Coucher réel <input type="time" name="coucher_reel"></label>
+        <label>😴 Endormissement <input type="time" name="coucher_reel"></label>
       </div>
       <div class="grid2">
         <label>⏰ Réveil sonné à <input type="time" name="reveil"></label>
         <label>🚶 Sorti du lit à <input type="time" name="sortie_lit"></label>
       </div>
+      <label>👀 Réveillé à <span class="inline"><input type="time" name="eveil"><button type="button" class="btn sm" data-now="eveil">Maintenant</button></span></label>
+      <div class="yn"><span class="scale-title">😱 Mauvais rêve cette nuit ?</span>
+        <div class="seg"><label><input type="radio" name="cauchemar" value="0"><span>Non</span></label><label><input type="radio" name="cauchemar" value="1"><span>Oui</span></label></div></div>
+      <div class="yn"><span class="scale-title">😨 Panique ou angoisse au réveil ?</span>
+        <div class="seg"><label><input type="radio" name="panique" value="0"><span>Non</span></label><label><input type="radio" name="panique" value="1"><span>Oui</span></label></div></div>
       <label>Commentaire
         <textarea name="commentaire" rows="4" placeholder="Comment s'est passée ta journée ?"></textarea>
       </label>
@@ -188,6 +218,24 @@
         <button type="button" id="journal-delete" class="btn danger" hidden>Supprimer</button>
         <span class="spacer"></span>
         <button type="button" id="journal-cancel" class="btn">Annuler</button>
+        <button type="submit" class="btn primary">💾 Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Check-up du matin -->
+  <dialog id="morning-dialog" class="sheet">
+    <form id="morning-form" method="dialog">
+      <h2>☀️ Bonjour !</h2>
+      <label>👀 Réveillé à <span class="inline"><input type="time" name="eveil"><button type="button" class="btn sm" data-now="eveil">Maintenant</button></span></label>
+      <label>⏰ Réveil sonné à <input type="time" name="reveil"></label>
+      <div class="yn"><span class="scale-title">😱 Mauvais rêve cette nuit ?</span>
+        <div class="seg"><label><input type="radio" name="cauchemar" value="0"><span>Non</span></label><label><input type="radio" name="cauchemar" value="1"><span>Oui</span></label></div></div>
+      <div class="yn"><span class="scale-title">😨 Panique ou angoisse au réveil ?</span>
+        <div class="seg"><label><input type="radio" name="panique" value="0"><span>Non</span></label><label><input type="radio" name="panique" value="1"><span>Oui</span></label></div></div>
+      <div class="form-actions">
+        <span class="spacer"></span>
+        <button type="button" id="morning-cancel" class="btn">Plus tard</button>
         <button type="submit" class="btn primary">💾 Enregistrer</button>
       </div>
     </form>
@@ -216,6 +264,7 @@
       <label>Destinataire <small>(« moi » ou une adresse autorisée)</small> <input name="to" value="moi" autocomplete="off"></label>
       <label>Objet <input name="sujet" autocomplete="off" placeholder="🔥 À traiter vite : {titre}"></label>
       <label>Message <textarea name="corps" rows="5" placeholder="{titre}&#10;&#10;{contenu}&#10;&#10;Dossier : {dossier}"></textarea></label>
+      <label class="check-row"><input type="checkbox" name="photo" checked><span>Joindre la photo de la note (si elle en a une)</span></label>
       <p class="muted small">Variables : {titre} {contenu} {dossier} {date}</p>
       <div class="form-actions">
         <button type="button" id="tpl-examples" class="btn">Exemples</button>

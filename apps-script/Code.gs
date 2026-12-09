@@ -25,7 +25,7 @@ const COLS = ['id', 'status', 'date_archive', 'image_b64', 'notif_sent', 'gros_t
   'echeance', 'contenu', 'type', 'cal_event_id', 'google_type', 'compteur_relance',
   'liste', 'cree_le']; // liste : '' (note) | 'long' (liste long terme) | 'jour' (note du jour)
 const LISTES = ['long', 'jour'];
-const VERSION = 5; // l'app compare ce numéro pour t'avertir si Apps Script n'est pas à jour
+const VERSION = 6; // l'app compare ce numéro pour t'avertir si Apps Script n'est pas à jour
 const TZ = 'Europe/Paris';
 const DAY_TYPE = 'Tâche (Journée)';
 const HOUR_TYPE = 'Événement (Heure)';
@@ -147,6 +147,13 @@ const ACTIONS = {
 
   /** Report rapide : J+n à 08:00, compteur de reports +1 (comme dans Streamlit). */
   reschedule: (req) => mutate_(req.id, o => {
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(req.to || '')) { // report à une date et heure précises
+      o.echeance = req.to.length === 16 ? req.to + ':00' : req.to;
+      o.type = 'Task';
+      o.notif_sent = '';
+      o.compteur_relance = String((parseInt(parseFloat(o.compteur_relance), 10) || 0) + 1);
+      return;
+    }
     const days = Math.max(0, parseInt(req.days, 10) || 1);
     const base = /^\d{4}-\d{2}-\d{2}$/.test(req.today || '') ? Utilities.parseDate(req.today + ' 12:00:00', TZ, 'yyyy-MM-dd HH:mm:ss') : new Date();
     const d = new Date(base.getTime() + days * 86400000);
@@ -157,20 +164,25 @@ const ACTIONS = {
   }),
 
   // ----- Journal du soir (un onglet « Journal » du Sheet, une ligne par date) -----
+  // coucher_reel = heure d'endormissement. Un envoi partiel (check-up du matin) ne touche que les champs envoyés.
   journal_save: (req) => withLock_(() => {
     const e = req.entry || {};
     const date = String(e.date || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Date invalide');
-    const o = { date: date, maj: nowStr_() };
+    const a = auxTable_('Journal', JOURNAL_COLS, JOURNAL_FMT);
+    const cur = a.rows.find(r => r.date === date) || {};
+    const o = Object.assign({}, cur, { date: date, maj: nowStr_() });
+    const set = (k, v) => { if (e[k] !== undefined) o[k] = v; };
     ['humeur', 'fatigue', 'lever', 'stress', 'precipitation', 'travail'].forEach(k => {
       const n = parseInt(e[k], 10);
-      o[k] = n >= 1 && n <= 5 ? String(n) : '';
+      set(k, n >= 1 && n <= 5 ? String(n) : '');
     });
-    ['coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit'].forEach(k => {
-      o[k] = /^\d{2}:\d{2}$/.test(String(e[k] || '')) ? e[k] : '';
+    ['coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'eveil'].forEach(k => {
+      set(k, /^\d{2}:\d{2}$/.test(String(e[k] || '')) ? e[k] : '');
     });
-    o.commentaire = String(e.commentaire || '').slice(0, 5000);
-    auxUpsert_(auxTable_('Journal', JOURNAL_COLS, JOURNAL_FMT), 'date', o);
+    ['cauchemar', 'panique'].forEach(k => set(k, ['0', '1'].indexOf(String(e[k])) !== -1 ? String(e[k]) : ''));
+    set('commentaire', String(e.commentaire || '').slice(0, 5000));
+    auxUpsert_(a, 'date', o);
     return { entry: o };
   }),
 
@@ -188,6 +200,7 @@ const ACTIONS = {
       to: String(m.to || 'moi').trim().slice(0, 200) || 'moi',
       sujet: String(m.sujet || '').slice(0, 300),
       corps: String(m.corps || '').slice(0, 20000),
+      photo: m.photo === '0' ? '0' : '1', // joindre la photo de la note
     };
     if (!o.nom) throw new Error('Le modèle doit avoir un nom');
     auxUpsert_(auxTable_('Mails', MAIL_COLS, {}), 'id', o);
@@ -209,8 +222,17 @@ const ACTIONS = {
       throw new Error('Destinataire non autorisé : ajoute-le dans la propriété MAIL_ALLOWED');
     }
     const subject = String(req.subject || '(sans objet)').slice(0, 300);
-    MailApp.sendEmail({ to: to, subject: subject, body: String(req.body || '').trim() || '(message vide)', name: 'YounDesign' });
-    return { sent: to, quota: MailApp.getRemainingDailyQuota() };
+    // photo de la note en pièce jointe (envoyée par l'app, ou lue dans le Sheet à partir de l'id)
+    let b64 = String(req.image_b64 || '');
+    if (!b64 && req.itemId) {
+      try { const t = table_(); b64 = String(rowObj_(t, t.values[find_(t, req.itemId)]).image_b64 || ''); } catch (e) { b64 = ''; }
+    }
+    const attachments = [];
+    if (b64.length > 100 && b64.length < 200000) {
+      attachments.push(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', 'photo.jpg'));
+    }
+    MailApp.sendEmail({ to: to, subject: subject, body: String(req.body || '').trim() || '(message vide)', name: 'YounDesign', attachments: attachments });
+    return { sent: to, photo: attachments.length > 0, quota: MailApp.getRemainingDailyQuota() };
   },
 
   delete: (req) => withLock_(() => {
@@ -373,9 +395,9 @@ function nowStr_() {
 // ---------------------------------------------------------------------------
 
 // Les nouvelles colonnes se rajoutent À LA FIN (les anciennes lignes restent valides).
-const JOURNAL_COLS = ['date', 'humeur', 'fatigue', 'lever', 'coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'commentaire', 'maj', 'stress', 'precipitation', 'travail'];
-const JOURNAL_FMT = { date: 'yyyy-MM-dd', coucher_prevu: 'HH:mm', coucher_reel: 'HH:mm', reveil: 'HH:mm', sortie_lit: 'HH:mm', maj: 'yyyy-MM-dd HH:mm:ss' };
-const MAIL_COLS = ['id', 'nom', 'to', 'sujet', 'corps'];
+const JOURNAL_COLS = ['date', 'humeur', 'fatigue', 'lever', 'coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'commentaire', 'maj', 'stress', 'precipitation', 'travail', 'eveil', 'cauchemar', 'panique'];
+const JOURNAL_FMT = { date: 'yyyy-MM-dd', coucher_prevu: 'HH:mm', coucher_reel: 'HH:mm', reveil: 'HH:mm', sortie_lit: 'HH:mm', eveil: 'HH:mm', maj: 'yyyy-MM-dd HH:mm:ss' };
+const MAIL_COLS = ['id', 'nom', 'to', 'sujet', 'corps', 'photo'];
 
 function auxTable_(name, cols, fmts) {
   const ss = sheet_().ss;

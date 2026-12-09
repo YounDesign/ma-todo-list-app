@@ -6,10 +6,15 @@
 
 const DAY_TYPE = 'Tâche (Journée)';
 const HOUR_TYPE = 'Événement (Heure)';
-const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', draft: 'yd_draft', notif: 'yd_notif', outbox: 'yd_outbox' };
+const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', draft: 'yd_draft', notif: 'yd_notif', outbox: 'yd_outbox', ui: 'yd_ui' };
 const MAX_IMG = 45000;
 const DAILY = 'Notes du jour';
-const SERVER_VERSION = 5; // numéro attendu dans Code.gs (const VERSION)
+const UI_DEFAULT = { start: 'auto', pp: ['h', 'eve', 'd1', 'j1', 'd7', 'd30'], hours: 4, eve: '20:00', autoImg: false };
+function uiCfg() {
+  const c = store.get(KEY.ui, {});
+  return Object.assign({}, UI_DEFAULT, c, { pp: Array.isArray(c.pp) ? c.pp : UI_DEFAULT.pp });
+}
+const SERVER_VERSION = 6; // numéro attendu dans Code.gs (const VERSION)
 
 // ---------- stockage local (protégé : peut échouer en navigation privée) ----------
 const store = {
@@ -173,9 +178,15 @@ function activeButtons(it, dt) {
   const plan = '<button class="btn sm" data-act="p1">📅 Demain</button><button class="btn sm" data-act="p7">📅 +7j</button>';
   const long = '<button class="btn sm" data-act="long">📋 Long terme</button>';
   if (dt) {
-    return done + `<button class="btn sm" data-act="r1">⏩ Demain 08h</button>
-      <button class="btn sm" data-act="r7">+7j</button><button class="btn sm" data-act="r30">+30j</button>
-      <button class="btn sm" data-act="tolist" title="Enlever la date : passe en liste long terme">📋 Long terme</button>`;
+    const u = uiCfg();
+    const dayOnly = it.google_type === DAY_TYPE;
+    const B = {
+      h: ['rh', `+${u.hours}h`], eve: ['reve', `🌙 ${String(u.eve).replace(':', 'h')}`],
+      d1: ['r1', '⏩ Demain 08h'], j1: ['rj1', '+1 jour'], d7: ['r7', '+7j'], d30: ['r30', '+30j'],
+    };
+    const btns = u.pp.filter(k => B[k] && !(dayOnly && (k === 'h' || k === 'eve')))
+      .map(k => `<button class="btn sm" data-act="${B[k][0]}">${B[k][1]}</button>`).join('');
+    return done + btns + '<button class="btn sm" data-act="tolist" title="Enlever la date : passe en liste long terme">📋 Long terme</button>';
   }
   if (it.liste === 'jour') return done + plan + long + '<button class="btn sm" data-act="keep">📝 Garder</button><button class="btn sm" data-act="del" title="Supprimer">🗑️</button>';
   if (it.liste === 'long') return done + plan + '<button class="btn sm" data-act="keep">📝 En notes</button>';
@@ -207,6 +218,7 @@ function groupByDay(rows) {
 }
 
 function render() {
+  setTimeout(autoLoadImages, 0);
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
   const list = filtered();
   const now = new Date();
@@ -220,7 +232,7 @@ function render() {
   const dn = dayNotes(state.items);
   $('#tabs [data-tab=daynotes] .count').textContent = cleanupDue(dn) ? dn.length : '';
   $('#quick-form').hidden = state.tab !== 'daynotes';
-  $('#tabs [data-tab=journal] .count').textContent = journalDue() ? '1' : '';
+  $('#tabs [data-tab=journal] .count').textContent = journalDue() || morningDue() ? '1' : '';
 
   let html = '';
   switch (state.tab) {
@@ -434,7 +446,7 @@ function applyResult(op, res, rest) {
       if (i !== -1) state.journal[i] = res.entry;
     }
   } else if (op.action === 'mail_send') {
-    toast(`✉️ Envoyé à ${res.sent}${res.quota !== undefined ? ` (il reste ${res.quota} envois aujourd'hui)` : ''}. Pas reçu ? Regarde les Spams.`);
+    toast(`✉️ Envoyé à ${res.sent}${res.photo ? ' avec la photo 📎' : ''}${res.quota !== undefined ? ` (il reste ${res.quota} envois aujourd'hui)` : ''}. Pas reçu ? Regarde les Spams.`);
   }
 }
 
@@ -533,6 +545,38 @@ function complete(id) {
 function restore(id) {
   optimistic(id, it => { it.status = 'En cours'; it.date_archive = ''; }, 'restore', {});
 }
+function rescheduleTo(id, d, label) {
+  const stamp = `${ymd(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
+  optimistic(id, it => {
+    it.echeance = stamp;
+    it.type = 'Task';
+    it.compteur_relance = String(relances(it) + 1);
+  }, 'reschedule', { to: stamp }, { text: `⏩ Reporté ${label}` });
+}
+
+function postpone(id, kind) {
+  const it = state.items.find(x => String(x.id) === String(id));
+  if (!it) return;
+  const u = uiCfg();
+  const now = new Date();
+  const hm = d => `${pad(d.getHours())}h${pad(d.getMinutes())}`;
+  let d;
+  if (kind === 'h') {
+    d = new Date(Math.ceil((now.getTime() + u.hours * 3600000) / 300000) * 300000);
+    rescheduleTo(id, d, `à ${hm(d)} (+${u.hours}h)`);
+  } else if (kind === 'eve') {
+    const [h, m] = String(u.eve).split(':').map(Number);
+    d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h || 0, m || 0);
+    if (d <= new Date(now.getTime() + 300000)) d = addDays(d, 1);
+    rescheduleTo(id, d, `à ${hm(d)}`);
+  } else {
+    const cur = parseDt(it.echeance) || now;
+    d = addDays(startOfDay(now), 1);
+    d.setHours(cur.getHours(), cur.getMinutes(), 0, 0);
+    rescheduleTo(id, d, `à demain ${hm(d)}`);
+  }
+}
+
 function reschedule(id, days) {
   optimistic(id, it => {
     const d = addDays(startOfDay(new Date()), days);
@@ -595,12 +639,26 @@ function addQuickNote(text) {
   if (navigator.onLine === false) toast(savedMsg(''));
 }
 
-async function loadImage(id) {
+async function loadImage(id, quiet) {
   try {
     const res = await api('image', { id });
-    if (res.image_b64) state.images[id] = res.image_b64; else toast('Pas de photo');
+    if (res.image_b64) state.images[id] = res.image_b64; else if (!quiet) toast('Pas de photo');
     render();
-  } catch (e) { toast('⚠️ ' + e.message); }
+  } catch (e) { if (!quiet) toast('⚠️ ' + e.message); }
+}
+
+const imgPending = new Set();
+function autoLoadImages() {
+  if (!uiCfg().autoImg || navigator.onLine === false) return;
+  let n = 0;
+  for (const it of state.items) {
+    if (n >= 4) break;
+    if (it.status === 'En cours' && it.has_image && !state.images[it.id] && !imgPending.has(it.id) && !String(it.id).startsWith('tmp-')) {
+      imgPending.add(it.id);
+      loadImage(it.id, true);
+      n++;
+    }
+  }
 }
 
 // ---------- formulaire ----------
@@ -804,7 +862,7 @@ async function onLogin(ev) {
 
 
 // ---------- notifications de l'app (APK Android : notifications locales, sans serveur) ----------
-const NOTIF_DEFAULT = { review: { on: false, days: 7, next: '' }, tasks: { on: false }, clean: { on: false, at: '20:00' }, journal: { on: false, at: '21:00' } };
+const NOTIF_DEFAULT = { review: { on: false, days: 7, next: '' }, tasks: { on: false }, clean: { on: false, at: '20:00' }, journal: { on: false, at: '21:00' }, morning: { on: false, at: '07:30' } };
 function notifCfg() {
   const c = store.get(KEY.notif, {});
   return {
@@ -812,6 +870,7 @@ function notifCfg() {
     tasks: Object.assign({}, NOTIF_DEFAULT.tasks, c.tasks),
     clean: Object.assign({}, NOTIF_DEFAULT.clean, c.clean),
     journal: Object.assign({}, NOTIF_DEFAULT.journal, c.journal),
+    morning: Object.assign({}, NOTIF_DEFAULT.morning, c.morning),
   };
 }
 const localInput = d => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -847,7 +906,7 @@ async function syncNotifications() {
     if (pending.notifications && pending.notifications.length) {
       await ln.cancel({ notifications: pending.notifications.map(n => ({ id: n.id })) });
     }
-    if (!cfg.review.on && !cfg.tasks.on && !cfg.clean.on && !cfg.journal.on) return;
+    if (!cfg.review.on && !cfg.tasks.on && !cfg.clean.on && !cfg.journal.on && !cfg.morning.on) return;
     if (!(await notifPermission(false))) return;
     const now = new Date();
     const out = [];
@@ -881,6 +940,16 @@ async function syncNotifications() {
       }
     }
 
+    if (cfg.morning.on) {
+      const [mh, mm] = (cfg.morning.at || '07:30').split(':').map(Number);
+      const doneToday = mDone(jEntry(ymd(now)));
+      for (let k = 0; k < 14; k++) {
+        const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + k, mh || 0, mm || 0);
+        if (at <= now || (k === 0 && doneToday)) continue;
+        out.push({ id: 2200 + k, title: '☀️ Bonjour !', body: "À quelle heure t'es-tu réveillé ? Mauvais rêve ou panique cette nuit ?", schedule: { at, allowWhileIdle: true }, extra: { tab: 'journal', morning: true } });
+      }
+    }
+
     if (cfg.journal.on) {
       const [jh, jm] = (cfg.journal.at || '21:00').split(':').map(Number);
       const todayDone = jDone(jEntry(ymd(now)));
@@ -907,7 +976,7 @@ async function syncNotifications() {
 function initNotifUi() {
   const native = !!LN();
   const cfg = notifCfg();
-  ['#nt-review', '#nt-days', '#nt-next', '#nt-clean', '#nt-journal', '#nt-tasks', '#btn-nt-test'].forEach(s => { $(s).disabled = !native; });
+  ['#nt-review', '#nt-days', '#nt-next', '#nt-clean', '#nt-morning', '#nt-journal', '#nt-tasks', '#btn-nt-test'].forEach(s => { $(s).disabled = !native; });
   $('#nt-info').textContent = native
     ? 'Notifications locales : elles marchent même sans connexion, app fermée.'
     : "Les notifications sont disponibles dans l'app Android (APK). L'heure du ménage règle quand la bulle apparaît sur l'onglet.";
@@ -916,6 +985,8 @@ function initNotifUi() {
   $('#nt-tasks').checked = cfg.tasks.on;
   $('#nt-clean').checked = cfg.clean.on;
   $('#nt-clean-at').value = cfg.clean.at || '20:00';
+  $('#nt-morning').checked = cfg.morning.on;
+  $('#nt-morning-at').value = cfg.morning.at || '07:30';
   $('#nt-journal').checked = cfg.journal.on;
   $('#nt-journal-at').value = cfg.journal.at || '21:00';
   let next = cfg.review.next;
@@ -929,10 +1000,11 @@ async function saveNotifUi() {
     tasks: { on: $('#nt-tasks').checked },
     clean: { on: $('#nt-clean').checked, at: $('#nt-clean-at').value || '20:00' },
     journal: { on: $('#nt-journal').checked, at: $('#nt-journal-at').value || '21:00' },
+    morning: { on: $('#nt-morning').checked, at: $('#nt-morning-at').value || '07:30' },
   };
-  if ((cfg.review.on || cfg.tasks.on || cfg.clean.on || cfg.journal.on) && LN() && !(await notifPermission(true))) {
-    cfg.review.on = false; cfg.tasks.on = false; cfg.clean.on = false; cfg.journal.on = false;
-    $('#nt-review').checked = false; $('#nt-tasks').checked = false; $('#nt-clean').checked = false; $('#nt-journal').checked = false;
+  if ((cfg.review.on || cfg.tasks.on || cfg.clean.on || cfg.journal.on || cfg.morning.on) && LN() && !(await notifPermission(true))) {
+    cfg.review.on = false; cfg.tasks.on = false; cfg.clean.on = false; cfg.journal.on = false; cfg.morning.on = false;
+    $('#nt-morning').checked = false; $('#nt-review').checked = false; $('#nt-tasks').checked = false; $('#nt-clean').checked = false; $('#nt-journal').checked = false;
     toast("⚠️ Autorise les notifications dans les réglages Android de l'app");
   }
   store.set(KEY.notif, cfg);
@@ -954,14 +1026,17 @@ async function testNotif() {
 }
 
 function bindNotifs() {
-  ['#nt-review', '#nt-days', '#nt-next', '#nt-tasks', '#nt-clean', '#nt-clean-at', '#nt-journal', '#nt-journal-at'].forEach(s => $(s).addEventListener('change', saveNotifUi));
+  ['#nt-review', '#nt-days', '#nt-next', '#nt-tasks', '#nt-clean', '#nt-clean-at', '#nt-journal', '#nt-journal-at', '#nt-morning', '#nt-morning-at'].forEach(s => $(s).addEventListener('change', saveNotifUi));
   $('#btn-nt-test').addEventListener('click', testNotif);
   const ln = LN();
   if (ln) {
     // toucher une notification ouvre l'onglet concerné
     ln.addListener('localNotificationActionPerformed', ev => {
       const tab = ev && ev.notification && ev.notification.extra && ev.notification.extra.tab;
-      if (tab && state.cfg) { state.tab = tab; store.set(KEY.tab, tab); render(); }
+      if (tab && state.cfg) {
+        state.tab = tab; store.set(KEY.tab, tab); render();
+        if (ev.notification.extra.morning) openMorning();
+      }
     });
   }
 }
@@ -979,7 +1054,10 @@ const SCALES = {
 const SKEYS = Object.keys(SCALES);
 const heatColor = (k, v) => (SCALES[k].inv ? HEAT[5 - v] : HEAT[v - 1]);
 const HEAT = ['#d9534f', '#e8963c', '#e6c84a', '#9cc55a', '#4caf6f'];
-const JTIMES = ['coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit'];
+const JTIMES = ['coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'eveil'];
+const mDone = e => !!(e && (e.eveil || e.cauchemar || e.panique));
+function setRadio(f, name, v) { $$(`input[name=${name}]`, f).forEach(r => { r.checked = r.value === String(v); }); }
+const nowHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const jv = {};
 SKEYS.forEach(k => { jv[k] = 0; });
 const jEntry = date => state.journal.find(x => x.date === date);
@@ -1006,14 +1084,21 @@ function journalDue() {
   return now >= new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 0, mm || 0);
 }
 
+function morningDue() {
+  if (mDone(jEntry(ymd(new Date())))) return false;
+  const [hh, mm] = (notifCfg().morning.at || '07:30').split(':').map(Number);
+  const now = new Date();
+  return now >= new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 0, mm || 0) && now.getHours() < 14;
+}
+
 function renderJournal() {
   const today = ymd(new Date());
   const te = jEntry(today);
-  let html;
+  let html = morningDue() ? '<div class="banner alert">☀️ <b>Check-up du matin</b> : heure de réveil, mauvais rêve, panique ? <button class="btn primary sm" data-mopen="1">Répondre</button></div>' : '';
   if (jDone(te)) {
-    html = `<div class="banner">🌙 Aujourd'hui : <b>${emo('humeur', te.humeur)} ${emo('fatigue', te.fatigue)} ${emo('lever', te.lever)}</b> · <button class="link" data-jopen="${today}">Modifier</button></div>`;
+    html += `<div class="banner">🌙 Aujourd'hui : <b>${emo('humeur', te.humeur)} ${emo('fatigue', te.fatigue)} ${emo('lever', te.lever)}</b> · <button class="link" data-jopen="${today}">Modifier</button></div>`;
   } else {
-    html = `<div class="banner ${journalDue() ? 'alert' : ''}">🌙 <b>${journalDue() ? 'C\'est l\'heure du bilan' : 'Bilan de la journée'}</b> : comment s'est passé ta journée ? <button class="btn primary sm" data-jopen="${today}">Remplir</button></div>`;
+    html += `<div class="banner ${journalDue() ? 'alert' : ''}">🌙 <b>${journalDue() ? 'C\'est l\'heure du bilan' : 'Bilan de la journée'}</b> : comment s'est passé ta journée ? <button class="btn primary sm" data-jopen="${today}">Remplir</button></div>`;
   }
   // 30 derniers jours : une pastille par jour
   const days = [];
@@ -1028,18 +1113,22 @@ function renderJournal() {
   const stat = (key, label) => `<div class="jstat"><span>${label}</span>${strip(key)}<b>${avg(key) ? emo(key, Math.round(avg(key))) + ' ' + avg(key).toFixed(1) : '–'}</b></div>`;
   const out = avgGap('reveil', 'sortie_lit');
   const late = avgGap('coucher_prevu', 'coucher_reel');
+  const l30 = days.map(jEntry).filter(Boolean);
+  const nm = l30.filter(e => e.cauchemar === '1').length, nmKnown = l30.filter(e => e.cauchemar).length;
+  const np = l30.filter(e => e.panique === '1').length, npKnown = l30.filter(e => e.panique).length;
   html += `<div class="jstats">
     ${SKEYS.map(k => stat(k, SCALES[k].label)).join('')}
-    <div class="muted small">30 derniers jours · moyennes sur 7 jours${out !== null ? ` · sortie du lit : ${fmtGap(out)} après le réveil` : ''}${late !== null ? ` · coucher : ${fmtGap(late)} vs prévu` : ''}</div>
+    <div class="muted small">30 derniers jours · moyennes sur 7 jours${out !== null ? ` · sortie du lit : ${fmtGap(out)} après le réveil` : ''}${late !== null ? ` · endormissement : ${fmtGap(late)} vs prévu` : ''}${nmKnown ? ` · 😱 mauvais rêves : ${nm}/${nmKnown}` : ''}${npKnown ? ` · 😨 paniques : ${np}/${npKnown}` : ''}</div>
   </div>`;
   const rows = state.journal.filter(e => e.date).slice(0, 60);
   if (!rows.length) return html + empty('🌙', 'Ton journal est vide. Remplis ta première journée !');
   return html + '<h2 class="section-title">Historique</h2>' + rows.map(e => {
     const d = parseDt(e.date);
-    const bed = [e.coucher_reel ? `🛏️ ${e.coucher_reel}${e.coucher_prevu ? ` (prévu ${e.coucher_prevu}${gap(e.coucher_prevu, e.coucher_reel) ? ', ' + fmtGap(gap(e.coucher_prevu, e.coucher_reel)) : ''})` : ''}` : (e.coucher_prevu ? `🛏️ prévu ${e.coucher_prevu}` : '')];
-    const sleep = fmtDur(gap(e.coucher_reel, e.reveil));
+    const asleep = e.coucher_reel ? `😴 endormi ${e.coucher_reel}${e.coucher_prevu ? ` (prévu ${e.coucher_prevu}${gap(e.coucher_prevu, e.coucher_reel) ? ', ' + fmtGap(gap(e.coucher_prevu, e.coucher_reel)) : ''})` : ''}` : (e.coucher_prevu ? `🛏️ prévu ${e.coucher_prevu}` : '');
+    const sleep = fmtDur(gap(e.coucher_reel, e.eveil || e.reveil));
     const wake = e.reveil || e.sortie_lit ? `⏰ ${e.reveil || '?'} → 🚶 ${e.sortie_lit || '?'}${gap(e.reveil, e.sortie_lit) !== null ? ' (' + fmtGap(gap(e.reveil, e.sortie_lit)) + ')' : ''}` : '';
-    const meta = [bed[0], sleep && `😴 ${sleep}`, wake].filter(Boolean).join(' · ');
+    const flags = [e.cauchemar === '1' && '😱 mauvais rêve', e.panique === '1' && '😨 panique'].filter(Boolean).join(' · ');
+    const meta = [asleep, sleep && `⏱️ ${sleep}`, e.eveil && `👀 réveillé ${e.eveil}`, wake, flags].filter(Boolean).join(' · ');
     return `<article class="card jrow" data-jopen="${esc(e.date)}">
       <div class="jhead"><b>${esc(dayLabel(d))}</b><span class="jemo" title="Humeur · énergie · lever">${emo('humeur', e.humeur)} ${emo('fatigue', e.fatigue)} ${emo('lever', e.lever)}</span></div>
       <div class="small muted" title="Stress · rythme · travail">😰 ${emo('stress', e.stress)} · 🏃 ${emo('precipitation', e.precipitation)} · 💼 ${emo('travail', e.travail)}</div>
@@ -1064,6 +1153,8 @@ function loadJournalForm(date) {
   const prev = state.journal.find(x => x.date !== date && (x.coucher_prevu || x.reveil)) || {};
   JTIMES.forEach(k => { f[k].value = e ? (e[k] || '') : (k === 'coucher_prevu' || k === 'reveil' ? prev[k] || '' : ''); });
   f.commentaire.value = e ? e.commentaire || '' : '';
+  setRadio(f, 'cauchemar', e ? e.cauchemar || '' : '');
+  setRadio(f, 'panique', e ? e.panique || '' : '');
   SKEYS.forEach(k => { jv[k] = e ? +e[k] || 0 : 0; });
   $('#journal-delete').hidden = !e;
   paintScales();
@@ -1074,23 +1165,47 @@ function openJournal(date) {
   $('#journal-dialog').showModal();
 }
 
-function submitJournal(ev) {
-  ev.preventDefault();
-  const f = $('#journal-form');
-  const entry = { date: f.date.value, commentaire: f.commentaire.value.trim() };
-  SKEYS.forEach(k => { entry[k] = jv[k] || ''; });
-  JTIMES.forEach(k => { entry[k] = f[k].value || ''; });
-  if (!entry.date) return;
-  if (!jDone(entry) && !JTIMES.some(k => entry[k])) { toast('⚠️ Rien à enregistrer'); return; }
-  const e = Object.assign({ maj: nowLocal() }, entry);
-  const i = state.journal.findIndex(x => x.date === e.date);
+/** Enregistre (ou complète) la journée : un envoi partiel ne touche que les champs envoyés. */
+function saveJournalEntry(entry, msg) {
+  const i = state.journal.findIndex(x => x.date === entry.date);
+  const e = Object.assign({}, i === -1 ? {} : state.journal[i], entry, { maj: nowLocal() });
   if (i === -1) state.journal.push(e); else state.journal[i] = e;
   state.journal.sort((x, y) => y.date.localeCompare(x.date));
   queueWrite('journal_save', { entry });
   saveCache();
-  $('#journal-dialog').close();
   render();
-  toast(savedMsg('🌙 Journée enregistrée'));
+  toast(savedMsg(msg));
+}
+
+function submitJournal(ev) {
+  ev.preventDefault();
+  const f = $('#journal-form');
+  const entry = { date: f.date.value, commentaire: f.commentaire.value.trim(), cauchemar: f.cauchemar.value || '', panique: f.panique.value || '' };
+  SKEYS.forEach(k => { entry[k] = jv[k] || ''; });
+  JTIMES.forEach(k => { entry[k] = f[k].value || ''; });
+  if (!entry.date) return;
+  if (!jDone(entry) && !JTIMES.some(k => entry[k]) && !entry.cauchemar && !entry.panique) { toast('⚠️ Rien à enregistrer'); return; }
+  $('#journal-dialog').close();
+  saveJournalEntry(entry, '🌙 Journée enregistrée');
+}
+
+function openMorning() {
+  const f = $('#morning-form');
+  const date = ymd(new Date());
+  const e = jEntry(date) || {};
+  const prev = state.journal.find(x => x.date !== date && x.reveil) || {};
+  f.eveil.value = e.eveil || (new Date().getHours() < 11 ? nowHM() : '');
+  f.reveil.value = e.reveil || prev.reveil || '';
+  setRadio(f, 'cauchemar', e.cauchemar || '');
+  setRadio(f, 'panique', e.panique || '');
+  if (!$('#morning-dialog').open) $('#morning-dialog').showModal();
+}
+
+function submitMorning(ev) {
+  ev.preventDefault();
+  const f = $('#morning-form');
+  $('#morning-dialog').close();
+  saveJournalEntry({ date: ymd(new Date()), eveil: f.eveil.value || '', reveil: f.reveil.value || '', cauchemar: f.cauchemar.value || '', panique: f.panique.value || '' }, '☀️ Check-up enregistré');
 }
 
 function deleteJournal() {
@@ -1120,17 +1235,22 @@ function openMail(it) {
   $('#mail-target').textContent = `Note : « ${it.titre} »`;
   const list = $('#mail-list');
   list.innerHTML = state.mails.length
-    ? state.mails.map(m => `<button class="btn mail-pick" data-mid="${esc(m.id)}"><span>${esc(m.nom)}</span><small class="muted">→ ${esc(m.to || 'moi')}</small></button>`).join('')
+    ? state.mails.map(m => `<button class="btn mail-pick" data-mid="${esc(m.id)}"><span>${esc(m.nom)}${m.photo !== '0' && it.has_image ? ' 📎' : ''}</span><small class="muted">→ ${esc(m.to || 'moi')}</small></button>`).join('')
     : '<p class="muted">Aucun modèle pour l\'instant. Ouvre « Mes modèles » pour en créer, ou ajoute les exemples.</p>';
   $('#mail-dialog').showModal();
 }
 
 function sendMail(m, it) {
-  queueWrite('mail_send', {
+  const data = {
     to: m.to || 'moi',
     subject: fillVars(m.sujet || '[À traiter] {titre}', it),
     body: fillVars(m.corps || '{titre}\n\n{contenu}\n\nDossier : {dossier}', it),
-  });
+  };
+  if (m.photo !== '0' && it.has_image) {
+    if (state.images[it.id]) data.image_b64 = state.images[it.id];
+    else if (!String(it.id).startsWith('tmp-')) data.itemId = it.id;
+  }
+  queueWrite('mail_send', data);
   $('#mail-dialog').close();
   toast(navigator.onLine === false ? savedMsg('') : '✉️ Envoi en cours…');
 }
@@ -1150,6 +1270,7 @@ function resetTplForm(m) {
   f.to.value = m ? m.to || 'moi' : 'moi';
   f.sujet.value = m ? m.sujet : '';
   f.corps.value = m ? m.corps : '';
+  f.photo.checked = m ? m.photo !== '0' : true;
   $('#tpl-title').textContent = m ? 'Modifier le modèle' : 'Nouveau modèle';
 }
 
@@ -1168,7 +1289,29 @@ function openTpl() {
   if (!$('#mailtpl-dialog').open) $('#mailtpl-dialog').showModal();
 }
 
+function initUi() {
+  const u = uiCfg();
+  $('#ui-start').value = u.start;
+  $('#ui-hours').value = u.hours;
+  $('#ui-eve').value = u.eve;
+  $('#ui-img').checked = u.autoImg;
+  $$('[data-pp]').forEach(c => { c.checked = u.pp.includes(c.dataset.pp); });
+}
+
+function saveUi() {
+  store.set(KEY.ui, {
+    start: $('#ui-start').value,
+    hours: Math.min(72, Math.max(1, parseInt($('#ui-hours').value, 10) || 4)),
+    eve: $('#ui-eve').value || '20:00',
+    autoImg: $('#ui-img').checked,
+    pp: $$('[data-pp]').filter(c => c.checked).map(c => c.dataset.pp),
+  });
+  render();
+}
+
 function bindJournalMail() {
+  ['#ui-start', '#ui-hours', '#ui-eve', '#ui-img'].forEach(s => $(s).addEventListener('change', saveUi));
+  $$('[data-pp]').forEach(c => c.addEventListener('change', saveUi));
   // échelles d'émojis
   $$('#journal-form .scale').forEach(box => {
     const key = box.dataset.key;
@@ -1182,12 +1325,19 @@ function bindJournalMail() {
     });
   });
   $('#journal-form').addEventListener('submit', submitJournal);
+  $('#morning-form').addEventListener('submit', submitMorning);
+  $('#morning-cancel').addEventListener('click', () => $('#morning-dialog').close());
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-now]');
+    if (b && b.form) b.form[b.dataset.now].value = nowHM();
+  });
   $('#journal-form').date.addEventListener('change', ev => ev.target.value && loadJournalForm(ev.target.value));
   $('#journal-cancel').addEventListener('click', () => $('#journal-dialog').close());
   $('#journal-delete').addEventListener('click', deleteJournal);
   $('#main').addEventListener('click', ev => {
     const el = ev.target.closest('[data-jopen]');
     if (el) openJournal(el.dataset.jopen);
+    if (ev.target.closest('[data-mopen]')) openMorning();
   });
 
   // e-mails
@@ -1224,7 +1374,7 @@ function bindJournalMail() {
   $('#mailtpl-form').addEventListener('submit', ev => {
     ev.preventDefault();
     const f = $('#mailtpl-form');
-    saveTpl({ id: f.tid.value || undefined, nom: f.nom.value.trim(), to: f.to.value.trim() || 'moi', sujet: f.sujet.value, corps: f.corps.value });
+    saveTpl({ id: f.tid.value || undefined, nom: f.nom.value.trim(), to: f.to.value.trim() || 'moi', sujet: f.sujet.value, corps: f.corps.value, photo: f.photo.checked ? '1' : '0' });
     resetTplForm(null);
     renderTplList();
     toast(savedMsg('✅ Modèle enregistré'));
@@ -1263,6 +1413,9 @@ function bind() {
       case 'r1': reschedule(id, 1); break;
       case 'r7': reschedule(id, 7); break;
       case 'r30': reschedule(id, 30); break;
+      case 'rh': postpone(id, 'h'); break;
+      case 'reve': postpone(id, 'eve'); break;
+      case 'rj1': postpone(id, 'j1'); break;
       case 'tolist': case 'long': toList(id); break;
       case 'keep': moveTo(id, '', it.liste === 'long' ? '📝 Remis dans les notes' : '📝 Gardé dans les notes'); break;
       case 'del': removeItem(it, true); break;
@@ -1316,6 +1469,7 @@ function bind() {
   $('#btn-settings').addEventListener('click', () => {
     $('#set-api').textContent = state.cfg ? state.cfg.api : '';
     initNotifUi();
+    initUi();
     $('#settings-dialog').showModal();
   });
   $('#btn-close-settings').addEventListener('click', () => $('#settings-dialog').close());
@@ -1358,7 +1512,11 @@ bind();
 bindJournalMail();
 bindNotifs();
 // Sur grand écran (bureau), l'app s'ouvre sur « Notes du jour ». Une notification (APK) choisit elle-même son onglet.
-if (matchMedia('(min-width: 900px)').matches) { state.tab = 'daynotes'; store.set(KEY.tab, 'daynotes'); }
+{
+  const u = uiCfg();
+  const start = u.start === 'auto' ? (matchMedia('(min-width: 900px)').matches ? 'daynotes' : 'last') : u.start;
+  if (start !== 'last') { state.tab = start; store.set(KEY.tab, start); }
+}
 if (state.cfg) showApp(); else showLogin();
 
 if ('serviceWorker' in navigator) {

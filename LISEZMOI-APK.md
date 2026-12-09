@@ -86,3 +86,14 @@ Deux onglets sont créés tout seuls dans ton Sheet : **Journal** et **Mails**.
 - Si Apps Script n'est pas à jour, un bandeau orange le dit, et **tes modifications restent en attente** (rien n'est jeté).
 - E-mails : ⚙︎ → « 📨 Envoyer un e-mail de test », ou exécute `testerMail` dans l'éditeur Apps Script
   (le journal affiche l'adresse utilisée). Pas de message : regarde les Spams et la propriété `RAPPEL_EMAIL`.
+
+## v6
+
+- **Report** : boutons « Dans N heures », « Ce soir à HH:MM », « Demain 08h », « +1 jour (même heure) », « +7j », « +30j ».
+  Tu choisis lesquels afficher, N et l'heure du soir dans ⚙︎ → Affichage et boutons.
+- **Photo dans les e-mails** : la photo de la note est jointe (case « Joindre la photo » dans chaque modèle).
+- **Photos** : ⚙︎ → « Charger les photos automatiquement ».
+- **Journal** : « Endormissement » remplace « Coucher réel ». **Check-up du matin** : notification (⚙︎, 07:30 par défaut)
+  qui ouvre un petit formulaire : heure de réveil, mauvais rêve, panique. Ces infos rejoignent le journal du jour.
+- Onglet d'ouverture paramétrable (⚙︎).
+- ⚠️ Nouvelle version d'Apps Script à déployer (`VERSION = 6`) : sans elle, l'app affiche un bandeau orange.
