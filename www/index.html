@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14202b">
+<title>Heures Mesure</title>
+<style>
+:root{
+  --bg:#f3f5f7;--card:#fff;--ink:#14202b;--mute:#667585;--line:#dde3e9;
+  --acc:#0b6bcb;--acc-ink:#fff;--mes:#0b6bcb;--prog:#b25e00;--ok:#1b7f4b;--bad:#c0392b;
+  --mesbg:#e4effb;--progbg:#fbeedd;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f161d;--card:#18222c;--ink:#e8eef3;--mute:#8b9bab;--line:#2a3745;
+  --acc:#4a9cf0;--acc-ink:#07121d;--mes:#6db0f5;--prog:#f0a24a;--ok:#4cc58a;--bad:#ef7b6e;
+  --mesbg:#16293d;--progbg:#3a2a14;
+}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 16px 8px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0}
+main{max-width:720px;margin:0 auto;padding:12px 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:46px}
+input:focus,select:focus{outline:2px solid var(--acc);outline-offset:0}
+.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
+button{font:inherit;border:0;border-radius:12px;padding:13px 16px;min-height:48px;background:var(--card);color:var(--ink);border:1px solid var(--line);cursor:pointer}
+button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
+button.danger{color:var(--bad)}
+button.big{width:100%;min-height:64px;font-size:19px}
+button.stop{background:var(--bad);color:#fff;border-color:var(--bad)}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{flex:1;border:0;border-radius:0;background:transparent;min-height:46px}
+.seg button.on.mes{background:var(--mes);color:var(--acc-ink);font-weight:600}
+.seg button.on.prog{background:var(--prog);color:#fff;font-weight:600}
+.seg button.on.neutral{background:var(--acc);color:var(--acc-ink);font-weight:600}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;border:0;border-radius:0;background:transparent;color:var(--mute);min-height:60px;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button .ic{font-size:21px;line-height:1}
+nav button.on{color:var(--acc);font-weight:600}
+.timer{font-size:44px;font-variant-numeric:tabular-nums;text-align:center;font-weight:700;margin:6px 0}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px}
+.badge.mes{background:var(--mesbg);color:var(--mes)}.badge.prog{background:var(--progbg);color:var(--prog)}
+.day{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin:16px 2px 6px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.item{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;text-align:left;margin-bottom:8px;padding:12px 14px;border-radius:12px}
+.item .t{font-weight:600}.item .s{font-size:13px;color:var(--mute)}
+.item .r{text-align:right;white-space:nowrap}
+.kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.kpi div{background:var(--bg);border-radius:10px;padding:8px 10px}
+.kpi b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.kpi span{font-size:12px;color:var(--mute)}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.head .name{font-weight:700;font-size:17px;word-break:break-word}
+.head .rate{font-size:26px;font-weight:800;color:var(--acc);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;line-height:1.1}
+.head .rate small{display:block;font-size:12px;color:var(--mute);font-weight:500}
+.mute{color:var(--mute);font-size:13px}
+.empty{text-align:center;color:var(--mute);padding:30px 10px}
+.month{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.month button{min-width:48px}.month .lbl{flex:1;text-align:center;font-weight:700;text-transform:capitalize}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100% - 20px));max-height:92vh;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog form{padding:16px;overflow:auto;max-height:92vh}
+dialog h2{margin:0 0 4px;font-size:18px}
+.dur{font-size:13px;color:var(--mute);margin-top:6px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:#14202b;color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header><h1 id="title">Heures Mesure</h1><span class="mute" id="sub"></span></header>
+<main id="view"></main>
+<nav id="nav"></nav>
+<dialog id="dlg"></dialog>
+<div class="toast" id="toast"></div>
+<datalist id="dl-piece"></datalist><datalist id="dl-client"></datalist><datalist id="dl-code"></datalist>
+
+<script type="text/plain" id="gs-src">
+// ===== HEURES MESURE - sauvegarde dans Google Sheet =====
+// 1) Changez le mot de passe ci-dessous (mettez ce que vous voulez, sans espace).
+// 2) Collez le même mot de passe dans l'application.
+const TOKEN = 'CHANGEZ-MOI';
+
+const SHEET = 'Données';
+const BILAN = 'Bilan';
+const HEAD = ['id','Date','Début','Fin','Type','Client','Pièce','Code','Pièces','Heures','Note','Mois','H mesure','H programme'];
+
+function doGet() { return ContentService.createTextOutput('Heures Mesure : le script fonctionne.'); }
+function doPost(e) {
+  let out;
+  try { out = handle_(JSON.parse(e.postData.contents)); }
+  catch (err) { out = { ok: false, error: String(err) }; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handle_(p) {
+  if (!TOKEN || TOKEN === 'CHANGEZ-MOI') return { ok: false, error: 'token-non-change' };
+  if (p.token !== TOKEN) return { ok: false, error: 'token' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = getSheet_(ss);
+    const props = PropertiesService.getScriptProperties();
+    const rev = Number(props.getProperty('rev') || 0);
+    const n = Math.max(0, sh.getLastRow() - 1);
+    if (p.action === 'info') return { ok: true, rev: rev, count: n };
+    if (p.action === 'get') return { ok: true, rev: rev, entries: read_(sh, ss) };
+    if (p.action === 'replace') {
+      const entries = p.entries;
+      if (!Array.isArray(entries)) return { ok: false, error: 'format' };
+      if (!entries.length && n > 0 && !p.force) return { ok: false, error: 'vide' };
+      const mine = (p.rev === null || p.rev === undefined) ? -1 : Number(p.rev);
+      if (!p.force && n > 0 && mine !== rev) return { ok: false, error: 'conflict', rev: rev, count: n };
+      snapshot_(ss, sh);
+      write_(sh, entries);
+      props.setProperty('rev', String(rev + 1));
+      return { ok: true, rev: rev + 1, count: entries.length };
+    }
+    return { ok: false, error: 'action' };
+  } finally { lock.releaseLock(); }
+}
+
+function toMin_(t) { const a = String(t).split(':'); return Number(a[0]) * 60 + Number(a[1]); }
+function hours_(s, e) { return Math.round(((toMin_(e) - toMin_(s) + 1440) % 1440) / 60 * 10000) / 10000; }
+
+function getSheet_(ss) {
+  let sh = ss.getSheetByName(SHEET);
+  if (!sh) sh = ss.insertSheet(SHEET);
+  if (sh.getLastRow() < 1) sh.getRange(1, 1, 1, HEAD.length).setValues([HEAD]).setFontWeight('bold');
+  if (!ss.getSheetByName(BILAN)) makeBilan_(ss);
+  return sh;
+}
+
+function makeBilan_(ss) {
+  const b = ss.insertSheet(BILAN);
+  b.getRange('A1').setFormula("=QUERY('Données'!A1:N,\"select L,G,sum(I),sum(M),sum(N),sum(J) where A is not null group by L,G order by L,G label L 'Mois', G 'Pièce', sum(I) 'Pièces', sum(M) 'H mesure', sum(N) 'H programme', sum(J) 'H total'\",1)");
+  b.getRange('G1').setValue('Pièces / heure').setFontWeight('bold');
+  b.getRange('G2').setFormula('=ARRAYFORMULA(IF(F2:F="","",IF(F2:F>0,C2:C/F2:F,0)))');
+  b.getRange('C2:G').setNumberFormat('0.00');
+  b.setFrozenRows(1);
+}
+
+function write_(sh, entries) {
+  const list = entries.slice().sort(function (a, b) { return (a.date + a.start).localeCompare(b.date + b.start); });
+  const rows = list.map(function (e) {
+    const d = e.date.split('-').map(Number);
+    const h = hours_(e.start, e.end);
+    const prog = e.type === 'programme';
+    return [e.id, new Date(d[0], d[1] - 1, d[2], 12, 0, 0), e.start, e.end, prog ? 'Programme' : 'Mesure',
+      e.client || '', e.piece || '', e.code || '', prog ? 0 : (Number(e.qty) || 0), h, e.note || '',
+      e.date.slice(0, 7), prog ? 0 : h, prog ? h : 0];
+  });
+  sh.clear();
+  sh.getRange(1, 1, 1, HEAD.length).setValues([HEAD]).setFontWeight('bold');
+  if (rows.length) {
+    const n = rows.length;
+    sh.getRange(2, 1, n, HEAD.length).setNumberFormat('@');            // texte : évite les conversions automatiques
+    sh.getRange(2, 2, n, 1).setNumberFormat('dd/mm/yyyy');
+    sh.getRange(2, 9, n, 1).setNumberFormat('0.##');
+    sh.getRange(2, 10, n, 1).setNumberFormat('0.00');
+    sh.getRange(2, 13, n, 2).setNumberFormat('0.00');
+    sh.getRange(2, 1, n, HEAD.length).setValues(rows);
+  }
+  sh.setFrozenRows(1);
+}
+
+function read_(sh, ss) {
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return [];
+  const tz = ss.getSpreadsheetTimeZone();
+  const t = function (v) { return v instanceof Date ? Utilities.formatDate(v, tz, 'HH:mm') : String(v); };
+  return sh.getRange(2, 1, n, HEAD.length).getValues()
+    .filter(function (r) { return r[0] !== ''; })
+    .map(function (r) {
+      return { id: String(r[0]),
+        date: r[1] instanceof Date ? Utilities.formatDate(r[1], tz, 'yyyy-MM-dd') : String(r[1]),
+        start: t(r[2]), end: t(r[3]), type: r[4] === 'Programme' ? 'programme' : 'mesure',
+        client: String(r[5]), piece: String(r[6]), code: String(r[7]), qty: Number(r[8]) || 0, note: String(r[10]) };
+    });
+}
+
+// Copie de sécurité : 1 onglet masqué par jour (les 7 derniers jours sont gardés)
+function snapshot_(ss, sh) {
+  if (sh.getLastRow() < 2) return;
+  const name = 'Sauvegarde ' + Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  if (!ss.getSheetByName(name)) {
+    const c = sh.copyTo(ss);
+    c.setName(name);
+    c.hideSheet();
+  }
+  ss.getSheets().map(function (s) { return s.getName(); })
+    .filter(function (nm) { return /^Sauvegarde \d{4}-\d{2}-\d{2}$/.test(nm); })
+    .sort().reverse().slice(7)
+    .forEach(function (nm) { ss.deleteSheet(ss.getSheetByName(nm)); });
+}
+</script>
+<script>
+"use strict";
+/* ================= Données ================= */
+const KEY = "heures_mesure_v1";
+let S = load();
+function load(){
+  try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d && Array.isArray(d.entries)) return d; }catch(e){}
+  return {entries:[], running:null};
+}
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast("Sauvegarde impossible"); } scheduleSync(); }
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+/* ================= Utilitaires ================= */
+const pad = n => String(n).padStart(2,"0");
+const toMin = t => { const [h,m] = t.split(":").map(Number); return h*60+m; };
+const todayStr = d => { d = d||new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+const hhmm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/* durée en heures ; si la fin est avant le début → passage de minuit */
+function durH(e){ return ((toMin(e.end)-toMin(e.start)+1440)%1440)/60; }
+const nf = new Intl.NumberFormat("fr-FR",{maximumFractionDigits:2});
+const fmtN = n => nf.format(n);
+function fmtH(h){ let m = Math.round(h*60); return `${Math.floor(m/60)}h${pad(m%60)}`; }
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = s => document.querySelector(s);
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove("show"),2200); }
+const monthLabel = ym => ym==="all" ? "Tout" : new Date(+ym.slice(0,4), +ym.slice(5,7)-1, 1).toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
+function shiftMonth(ym,d){ const y=+ym.slice(0,4), m=+ym.slice(5,7)-1+d; const dt=new Date(y,m,1); return `${dt.getFullYear()}-${pad(dt.getMonth()+1)}`; }
+
+/* ================= Calculs ================= */
+function inMonth(){ return S.entries.filter(e => view.month==="all" || e.date.slice(0,7)===view.month); }
+function sorted(list){ return [...list].sort((a,b)=> (b.date+b.start).localeCompare(a.date+a.start)); }
+/* Regroupe : pièces mesurées, h mesure, h programme ; pièces/h = pièces / (mesure + programme) */
+function group(list, mode){
+  const m = new Map();
+  for(const e of list){
+    const key = (mode==="piece"?e.piece : mode==="client"?e.client : mode==="code"?e.code :
+                 [e.piece,e.code].filter(Boolean).join(" · ")) || "— (vide)";
+    const g = m.get(key) || {key, qty:0, hm:0, hp:0, n:0, clients:new Set(), codes:new Set()};
+    const h = durH(e);
+    if(e.type==="programme") g.hp += h; else { g.hm += h; g.qty += Number(e.qty)||0; }
+    g.n++; if(e.client) g.clients.add(e.client); if(e.code) g.codes.add(e.code);
+    m.set(key,g);
+  }
+  return [...m.values()].map(g=>({...g, ht:g.hm+g.hp, rate: (g.hm+g.hp)>0 ? g.qty/(g.hm+g.hp) : null}))
+         .sort((a,b)=>a.key.localeCompare(b.key,"fr",{numeric:true}));
+}
+function totals(list){
+  let qty=0,hm=0,hp=0; for(const e of list){ const h=durH(e); if(e.type==="programme") hp+=h; else {hm+=h; qty+=Number(e.qty)||0;} }
+  return {qty,hm,hp,ht:hm+hp,rate:(hm+hp)>0?qty/(hm+hp):null};
+}
+
+/* ================= Etat de l'écran ================= */
+const view = {tab:"saisie", month: todayStr().slice(0,7), by:"piece", type:"mesure"};
+
+/* ================= Rendu ================= */
+const TABS = [["saisie","⏱","Chrono"],["journal","☰","Journal"],["bilan","∑","Bilan"],["reglages","⚙","Données"]];
+function render(){
+  $("#nav").innerHTML = TABS.map(([k,ic,l])=>`<button class="${view.tab===k?"on":""}" data-tab="${k}"><span class="ic">${ic}</span>${l}</button>`).join("");
+  $("#title").textContent = {saisie:"Chrono",journal:"Journal",bilan:"Bilan pièces / heure",reglages:"Données"}[view.tab];
+  fillLists();
+  $("#view").innerHTML = ({saisie:vSaisie,journal:vJournal,bilan:vBilan,reglages:vReglages})[view.tab]();
+  if(view.tab==="saisie") tick();
+}
+function fillLists(){
+  const u = k => [...new Set(S.entries.map(e=>e[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"fr",{numeric:true}));
+  for(const [id,k] of [["piece","piece"],["client","client"],["code","code"]])
+    $("#dl-"+id).innerHTML = u(k).map(v=>`<option value="${esc(v)}">`).join("");
+}
+function monthBar(){
+  return `<div class="month"><button data-act="mprev">‹</button><div class="lbl">${esc(monthLabel(view.month))}</div><button data-act="mnext">›</button><button data-act="mall" title="Tout afficher">${view.month==="all"?"Mois":"Tout"}</button></div>`;
+}
+
+function vSaisie(){
+  const r = S.running;
+  const today = S.entries.filter(e=>e.date===todayStr()); const t = totals(today);
+  const todayCard = `<div class="card"><div class="mute">Aujourd'hui</div>
+    <div class="kpi"><div><b>${fmtN(t.qty)}</b><span>pièces</span></div><div><b>${fmtH(t.ht)}</b><span>mesure + prog.</span></div><div><b>${t.rate==null?"–":fmtN(t.rate)}</b><span>pièces / h</span></div></div></div>`;
+  if(r){
+    return `<div class="card">
+      <span class="badge ${r.type==="programme"?"prog":"mes"}">${r.type==="programme"?"Programme":"Mesure"} en cours</span>
+      <div class="timer" id="elapsed">00:00:00</div>
+      <div style="text-align:center"><b>${esc(r.piece)||"(sans n° de pièce)"}</b><div class="mute">${[r.client,r.code].filter(Boolean).map(esc).join(" · ")||"&nbsp;"}</div>
+      <div class="mute">Début ${hhmm(new Date(r.start))}</div></div>
+      <div style="height:14px"></div>
+      <button class="big stop" data-act="stop">■ Arrêter</button>
+      <div style="height:8px"></div>
+      <div class="row"><button data-act="switch">${r.type==="programme"?"→ Passer en Mesure":"→ Passer en Programme"}</button><button class="danger" data-act="cancelrun">Annuler</button></div>
+    </div>${todayCard}`;
+  }
+  const last = sorted(S.entries)[0] || {};
+  return `<div class="card">
+    <div class="seg" id="typeseg"><button class="mes ${view.type==="mesure"?"on":""}" data-type="mesure">Mesure</button><button class="prog ${view.type==="programme"?"on":""}" data-type="programme">Programme</button></div>
+    <label>N° de pièce</label><input id="f-piece" list="dl-piece" autocomplete="off" autocapitalize="characters" placeholder="ex. 12345-A" value="${esc(view.piece||"")}">
+    <div class="row"><div><label>Client</label><input id="f-client" list="dl-client" autocomplete="off" value="${esc(view.client||"")}"></div>
+    <div><label>Code</label><input id="f-code" list="dl-code" autocomplete="off" value="${esc(view.code||"")}"></div></div>
+    <div style="height:14px"></div>
+    <button class="big pri" data-act="start">▶ Démarrer</button>
+    <div style="height:8px"></div>
+    <button data-act="manual" style="width:100%">+ Saisie manuelle (heures déjà passées)</button>
+  </div>${todayCard}`;
+}
+
+function vJournal(){
+  const list = sorted(inMonth());
+  let h = monthBar();
+  if(!list.length) return h + `<div class="empty">Aucune mesure sur cette période.</div>`;
+  let cur="";
+  for(const e of list){
+    if(e.date!==cur){ cur=e.date; const dl=list.filter(x=>x.date===cur); const tt=totals(dl);
+      h += `<div class="day"><span>${new Date(cur+"T12:00").toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}</span><span>${fmtH(tt.ht)} · ${fmtN(tt.qty)} pcs</span></div>`; }
+    const d = durH(e);
+    h += `<button class="item" data-edit="${e.id}"><div><div class="t">${esc(e.piece)||"—"} <span class="badge ${e.type==="programme"?"prog":"mes"}">${e.type==="programme"?"Prog.":"Mesure"}</span></div>
+      <div class="s">${e.start}–${e.end}${[e.client,e.code].filter(Boolean).length?" · "+[e.client,e.code].filter(Boolean).map(esc).join(" · "):""}</div></div>
+      <div class="r"><div class="t">${e.type==="programme"?"":fmtN(e.qty||0)+" pcs"}</div><div class="s">${fmtH(d)}</div></div></button>`;
+  }
+  return h;
+}
+
+function vBilan(){
+  const list = inMonth(); const T = totals(list);
+  let h = monthBar();
+  h += `<div class="seg" style="margin-bottom:12px">${[["piece","Pièce"],["piececode","Pièce+code"],["client","Client"],["code","Code"]].map(([k,l])=>`<button class="neutral ${view.by===k?"on":""}" data-by="${k}">${l}</button>`).join("")}</div>`;
+  if(!list.length) return h+`<div class="empty">Aucune mesure sur cette période.</div>`;
+  h += `<div class="card"><div class="head"><div><div class="name">Total ${view.month==="all"?"(toutes périodes)":esc(monthLabel(view.month))}</div><div class="mute">pièces mesurées ÷ (mesure + programme)</div></div>
+    <div class="rate">${T.rate==null?"–":fmtN(T.rate)}<small>pièces / h</small></div></div>
+    <div class="kpi"><div><b>${fmtN(T.qty)}</b><span>pièces</span></div><div><b>${fmtH(T.hm)}</b><span>mesure</span></div><div><b>${fmtH(T.hp)}</b><span>programme</span></div></div></div>`;
+  for(const g of group(list, view.by)){
+    const sub = view.by==="client" ? [...g.codes].join(", ") : view.by==="code" ? [...g.clients].join(", ") : [...g.clients].join(", ")+(view.by==="piece"&&g.codes.size?" · "+[...g.codes].join(", "):"");
+    h += `<div class="card"><div class="head"><div><div class="name">${esc(g.key)}</div><div class="mute">${esc(sub)||"&nbsp;"}</div></div>
+      <div class="rate">${g.rate==null?"–":fmtN(g.rate)}<small>pièces / h</small></div></div>
+      <div class="kpi"><div><b>${fmtN(g.qty)}</b><span>pièces</span></div><div><b>${fmtH(g.hm)}</b><span>mesure</span></div><div><b>${fmtH(g.hp)}</b><span>programme</span></div></div>
+      <div class="mute" style="margin-top:8px">Temps total ${fmtH(g.ht)} (${fmtN(g.ht)} h)</div></div>`;
+  }
+  return h;
+}
+
+function vReglages(){
+  return gCard()+`<div class="card"><b>Export fin de mois</b>
+    <p class="mute">Un fichier Excel avec un onglet par mois (lignes, pièces, heures, totaux et pièces/heure avec formules).</p>
+    <button class="pri big" style="margin-bottom:14px" data-act="xlsx">Exporter Excel (.xlsx)</button>
+    <p class="mute">Ou en .csv pour le mois affiché :</p>${monthBar()}
+    <button style="width:100%;margin-bottom:8px" data-act="csvsum">Bilan par pièce (.csv)</button>
+    <button style="width:100%" data-act="csvdet">Détail (.csv)</button></div>
+    <div class="card"><b>Sauvegarde</b><p class="mute">Les données sont stockées sur ce téléphone. Faites une sauvegarde de temps en temps (surtout avant de désinstaller l'application).</p>
+    <button style="width:100%;margin-bottom:8px" data-act="bak">Sauvegarder (.json)</button>
+    <button style="width:100%" data-act="restore">Restaurer une sauvegarde</button>
+    <input type="file" id="restore" accept=".json,application/json" hidden></div>
+    <div class="card"><b>${S.entries.length} lignes enregistrées</b><br><button class="danger" style="margin-top:10px;width:100%" data-act="wipe">Tout effacer</button></div>`;
+}
+
+/* ================= Chrono ================= */
+function tick(){
+  const el = $("#elapsed"); if(!el||!S.running) return;
+  const s = Math.max(0,Math.floor((Date.now()-S.running.start)/1000));
+  el.textContent = `${pad(Math.floor(s/3600))}:${pad(Math.floor(s/60)%60)}:${pad(s%60)}`;
+}
+setInterval(tick,1000);
+document.addEventListener("visibilitychange",tick);
+
+function readStartForm(){
+  view.piece=$("#f-piece").value.trim(); view.client=$("#f-client").value.trim(); view.code=$("#f-code").value.trim();
+}
+function startRun(){
+  readStartForm();
+  if(!view.piece){ toast("Indiquez le n° de pièce"); $("#f-piece").focus(); return; }
+  S.running = {type:view.type, piece:view.piece, client:view.client, code:view.code, start:Date.now()};
+  save(); render();
+}
+function stopRun(then){
+  const r = S.running, now = new Date(), st = new Date(r.start);
+  openDialog({type:r.type, date:todayStr(st), start:hhmm(st), end:hhmm(now), client:r.client, piece:r.piece, code:r.code, qty:"", note:""}, {fromRun:true, then});
+}
+
+/* ================= Fenêtre de saisie ================= */
+function openDialog(e, opt){
+  opt = opt||{}; const edit = !!e.id; const dlg = $("#dlg");
+  dlg.innerHTML = `<form method="dialog" id="eform"><h2>${edit?"Modifier":opt.fromRun?"Terminer la session":"Nouvelle saisie"}</h2>
+    <div class="seg" style="margin-top:10px"><button type="button" class="mes ${e.type==="mesure"?"on":""}" data-dtype="mesure">Mesure</button><button type="button" class="prog ${e.type==="programme"?"on":""}" data-dtype="programme">Programme</button></div>
+    <label>Date</label><input type="date" id="d-date" value="${e.date}" required>
+    <div class="row"><div><label>Début</label><input type="time" id="d-start" value="${e.start}" required></div><div><label>Fin</label><input type="time" id="d-end" value="${e.end}" required></div></div>
+    <div class="dur" id="d-dur"></div>
+    <label>N° de pièce</label><input id="d-piece" list="dl-piece" autocomplete="off" value="${esc(e.piece)}" required>
+    <div class="row"><div><label>Client</label><input id="d-client" list="dl-client" autocomplete="off" value="${esc(e.client)}"></div><div><label>Code</label><input id="d-code" list="dl-code" autocomplete="off" value="${esc(e.code)}"></div></div>
+    <div id="d-qtywrap"><label>Pièces mesurées</label><input type="number" inputmode="numeric" min="0" step="1" id="d-qty" value="${e.qty===""||e.qty==null?"":e.qty}"></div>
+    <label>Note (facultatif)</label><input id="d-note" value="${esc(e.note||"")}">
+    <div style="height:14px"></div>
+    <div class="row"><button type="button" id="d-cancel">${opt.fromRun?"Retour au chrono":"Annuler"}</button><button type="submit" class="pri">Enregistrer</button></div>
+    ${edit?`<button type="button" class="danger" id="d-del" style="width:100%;margin-top:8px">Supprimer cette ligne</button>`:""}
+  </form>`;
+  let type = e.type;
+  const upd = () => {
+    $("#d-qtywrap").style.display = type==="programme" ? "none" : "";
+    const dd = durH({start:$("#d-start").value||"00:00", end:$("#d-end").value||"00:00"});
+    $("#d-dur").textContent = `Durée : ${fmtH(dd)} (${fmtN(dd)} h)`;
+  };
+  dlg.querySelectorAll("[data-dtype]").forEach(b=>b.onclick=()=>{
+    type=b.dataset.dtype; dlg.querySelectorAll("[data-dtype]").forEach(x=>x.classList.toggle("on",x===b)); upd(); });
+  $("#d-start").oninput=$("#d-end").oninput=upd;
+  $("#d-piece").onchange=()=>{ const p=$("#d-piece").value.trim(); const last=sorted(S.entries).find(x=>x.piece===p);
+    if(last){ if(!$("#d-client").value) $("#d-client").value=last.client||""; if(!$("#d-code").value) $("#d-code").value=last.code||""; } };
+  $("#d-cancel").onclick=()=>dlg.close();
+  if(edit) $("#d-del").onclick=()=>{ if(confirm("Supprimer cette ligne ?")){ S.entries=S.entries.filter(x=>x.id!==e.id); save(); dlg.close(); render(); toast("Supprimé"); } };
+  $("#eform").onsubmit = ev => {
+    ev.preventDefault();
+    const piece=$("#d-piece").value.trim(); if(!piece){ toast("N° de pièce requis"); return; }
+    const q=$("#d-qty").value; if(type==="mesure" && q===""){ toast("Indiquez le nombre de pièces mesurées"); $("#d-qty").focus(); return; }
+    const row = {id:e.id||uid(), type, date:$("#d-date").value, start:$("#d-start").value, end:$("#d-end").value,
+      client:$("#d-client").value.trim(), piece, code:$("#d-code").value.trim(), qty: type==="programme"?0:Number(q), note:$("#d-note").value.trim()};
+    if(edit) S.entries = S.entries.map(x=>x.id===e.id?row:x); else S.entries.push(row);
+    if(opt.fromRun) S.running=null;
+    save(); dlg.close(); if(row.date.slice(0,7)!==view.month && view.month!=="all") view.month=row.date.slice(0,7);
+    render(); toast("Enregistré · "+fmtH(durH(row)));
+    if(opt.then) opt.then(row);
+  };
+  upd(); dlg.showModal();
+}
+
+
+/* ================= Sauvegarde Google Sheet ================= */
+const CKEY = "heures_mesure_sync_v1";
+let C = (()=>{ try{ return JSON.parse(localStorage.getItem(CKEY))||{}; }catch(e){ return {}; } })(); // {url,token,rev,hash,last,err,remote}
+const saveC = () => { try{ localStorage.setItem(CKEY, JSON.stringify(C)); }catch(e){} };
+let syncBusy=false, syncTimer=null;
+const entHash = () => JSON.stringify(S.entries);
+const pending = () => !!C.url && entHash()!==C.hash;
+async function gcall(payload){
+  const r = await fetch(C.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({token:C.token},payload))});
+  const t = await r.text();
+  try{ return JSON.parse(t); }catch(e){ const er=new Error("html"); throw er; }
+}
+const AIDE = "Vérifiez :\n1) l'adresse se termine par /exec (pas /dev)\n2) le déploiement a « Qui a accès : Tout le monde »\n3) après toute modification du script : Déployer › Gérer les déploiements › crayon › Version : Nouvelle version › Déployer\n4) vous avez de la connexion internet\n\nTest : ouvrez l'adresse dans le navigateur du téléphone. Vous devez voir « Heures Mesure : le script fonctionne. »";
+function scheduleSync(){
+  if(!C.url) return;
+  if(pending() && !C.since){ C.since=Date.now(); saveC(); }   // début de l'attente (pour le délai choisi)
+  renderStatus(); clearTimeout(syncTimer);
+  if(!(C.delay>0)) syncTimer=setTimeout(()=>syncNow(),1500);   // délai 0 = après chaque modification
+}
+async function syncNow(force){
+  if(!C.url || syncBusy) return;
+  const h = entHash();
+  if(!force && h===C.hash){ renderStatus(); return; }
+  if(!S.entries.length && !force){ renderStatus(); return; }
+  syncBusy=true; renderStatus();
+  try{
+    const r = await gcall({action:"replace", entries:S.entries, rev:(C.rev==null?null:C.rev), force:!!force});
+    if(r.ok){ C.rev=r.rev; C.hash=h; C.last=Date.now(); C.err=""; C.since=0; }
+    else if(r.error==="conflict"){ C.err="conflict"; C.remote=r.count; }
+    else C.err = r.error==="vide" ? "" : (r.error||"erreur");
+  }catch(e){ C.err="offline"; }
+  syncBusy=false; saveC(); renderStatus();
+  if(C.err==="conflict") askConflict();
+}
+async function pullMerge(){
+  try{
+    const r = await gcall({action:"get"});
+    if(!r.ok){ toast("Erreur : "+r.error); return false; }
+    const ids = new Set(S.entries.map(e=>e.id)); let add=0;
+    for(const e of r.entries) if(!ids.has(e.id)){ S.entries.push(e); add++; }
+    C.rev=r.rev; C.err=""; saveC(); save(); render();
+    toast(add+" ligne(s) récupérée(s) depuis le Sheet"); return true;
+  }catch(e){ toast("Pas de connexion"); return false; }
+}
+async function askConflict(){
+  if(confirm(`Le Google Sheet contient déjà ${C.remote} ligne(s) qui ne viennent pas de ce téléphone (nouvelle installation, ou autre appareil).\n\nOK = FUSIONNER : récupérer les lignes du Sheet et garder aussi celles de ce téléphone (recommandé).\nAnnuler = autre choix.`)){ await pullMerge(); return; }
+  if(confirm("Écraser le Google Sheet avec les données de ce téléphone ?\n(Une copie du Sheet est gardée dans un onglet masqué « Sauvegarde … »)")) await syncNow(true);
+  else renderStatus();
+}
+async function connect(){
+  const url=$("#g-url").value.replace(/\s+/g,""), token=$("#g-token").value.trim();
+  if(!/^https:\/\/script\.google\.com\//.test(url)){ alert("L'adresse doit commencer par https://script.google.com/ (c'est l'« URL de l'application Web » donnée après le déploiement)."); return; }
+  if(/\/dev(\?.*)?$/.test(url)){ alert("Cette adresse (/dev) est l'adresse de test. Utilisez l'« URL de l'application Web » qui se termine par /exec."); return; }
+  if(!token){ toast("Indiquez le mot de passe"); return; }
+  C={url,token,rev:null,hash:null}; saveC(); toast("Connexion…");
+  try{
+    const r = await gcall({action:"info"});
+    if(!r.ok){ C={}; saveC(); render();
+      if(r.error==="token") alert("Mot de passe incorrect.\n\nIl doit être identique à celui écrit dans le script (ligne const TOKEN = '…'). Si vous venez de le modifier dans le script, il faut REDÉPLOYER : Déployer › Gérer les déploiements › crayon › Version : Nouvelle version › Déployer.");
+      else if(r.error==="token-non-change") alert("Le script contient encore « CHANGEZ-MOI » (ou n'a pas été redéployé après la modification).\n\nChangez le mot de passe dans le script, enregistrez, puis Déployer › Gérer les déploiements › crayon › Version : Nouvelle version › Déployer.");
+      else alert("Erreur renvoyée par le script : "+r.error);
+      return; }
+    if(r.count>0 && !S.entries.length){ if(confirm(`Le Sheet contient ${r.count} ligne(s). Les récupérer sur ce téléphone ?`)) await pullMerge(); }
+    else await syncNow();
+  }catch(e){ C={}; saveC();
+    alert((e.message==="html" ? "Le script a répondu une page Google au lieu d'une réponse du script (en général : accès non réglé sur « Tout le monde », ou mauvaise adresse).\n\n" : "Impossible de joindre le script.\n\n")+AIDE); }
+  render();
+}
+function ago(t){ const m=Math.round((Date.now()-t)/60000); return m<1?"à l'instant":m<60?`il y a ${m} min`:m<1440?`il y a ${Math.round(m/60)} h`:new Date(t).toLocaleDateString("fr-FR"); }
+function statusInfo(){
+  if(!C.url) return {ic:"",txt:"",cls:""};
+  if(syncBusy) return {ic:"☁ …",txt:"Envoi en cours…",cls:"mute"};
+  if(C.err==="conflict") return {ic:"☁ ⚠",txt:"Conflit : le Sheet contient d'autres données",cls:"bad"};
+  if(C.err==="offline") return {ic:"☁ ⏳",txt:"Pas de connexion : en attente d'envoi",cls:"bad"};
+  if(C.err) return {ic:"☁ ⚠",txt:"Erreur : "+C.err,cls:"bad"};
+  if(pending()) return {ic:"☁ ⏳",txt:"En attente d'envoi",cls:"mute"};
+  return {ic:"☁ ✓",txt:"Sauvegardé sur Google Sheet "+(C.last?ago(C.last):""),cls:"ok"};
+}
+function renderStatus(){ $("#sub").textContent = statusInfo().ic; if(view.tab==="reglages" && C.url) render(); }
+window.addEventListener("online",()=>syncNow());
+document.addEventListener("visibilitychange",()=>syncNow());   // à la sortie de l'appli comme au retour
+window.addEventListener("pagehide",()=>syncNow());
+setInterval(()=>{ if(pending() && (!(C.delay>0) || Date.now()-(C.since||Date.now())>=C.delay*60000)) syncNow(); },20000);
+
+function gCard(){
+  if(C.url){ const st=statusInfo();
+    return `<div class="card"><b>Google Sheet</b>
+      <p class="${st.cls==="bad"?"":"mute"}" style="color:${st.cls==="bad"?"var(--bad)":st.cls==="ok"?"var(--ok)":"var(--mute)"};font-weight:600">${esc(st.txt)}</p>
+      <label>Sauvegarde automatique</label>
+      <select id="g-delay">${[[0,"Après chaque modification"],[5,"Toutes les 5 minutes"],[15,"Toutes les 15 minutes"],[60,"Toutes les heures"]].map(([v,l])=>`<option value="${v}" ${(C.delay||0)===v?"selected":""}>${l}</option>`).join("")}</select>
+      <p class="mute">Une sauvegarde est aussi faite dès que vous quittez l'application. Sans connexion, l'envoi se fait dès que le réseau revient.</p>
+      <button class="pri" style="width:100%;margin-bottom:8px" data-act="syncnow">Sauvegarder maintenant</button>
+      <button style="width:100%;margin-bottom:8px" data-act="pull">Récupérer depuis le Sheet</button>
+      <button class="danger" style="width:100%" data-act="disc">Déconnecter</button></div>`; }
+  return `<div class="card"><b>☁ Sauvegarde sur Google Sheet</b>
+    <p class="mute">Vos lignes sont copiées automatiquement dans votre Google Drive : si le téléphone est perdu ou l'application réinstallée, vous les récupérez.</p>
+    <details><summary style="font-weight:600;cursor:pointer;margin-bottom:8px">Installation (5 minutes, une seule fois)</summary>
+    <ol style="padding-left:20px;margin:8px 0">
+      <li>Ouvrez un Google Sheet (nouveau, ou le vôtre) sur ordinateur.</li>
+      <li>Menu <b>Extensions › Apps Script</b>. Effacez le contenu, collez le script (bouton ci-dessous), puis changez <code>CHANGEZ-MOI</code> par un mot de passe de votre choix. Enregistrez.</li>
+      <li><b>Déployer › Nouveau déploiement › Application Web</b> : « Exécuter en tant que » = <b>Moi</b>, « Qui a accès » = <b>Tout le monde</b>. Déployez et autorisez l'accès (Google affiche un avertissement : « Paramètres avancés › Accéder à … »).</li>
+      <li>Copiez l'<b>URL de l'application Web</b> et collez-la ici avec votre mot de passe.</li>
+    </ol>
+    <button style="width:100%;margin-bottom:12px" data-act="copygs">Copier le script</button></details>
+    <label>URL de l'application Web</label><input id="g-url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+    <label>Mot de passe</label><input id="g-token" autocomplete="off">
+    <div style="height:12px"></div><button class="pri" style="width:100%" data-act="connect">Connecter</button></div>`;
+}
+
+/* ================= Export / sauvegarde ================= */
+const csvCell = v => { v = v==null?"":String(v); return /[;"\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
+const csvNum = n => String(Math.round(n*100)/100).replace(".",",");
+function csv(rows){ return "﻿"+rows.map(r=>r.map(csvCell).join(";")).join("\r\n"); }
+async function sendFile(name, data, mime){
+  const bin = data instanceof Uint8Array;
+  const C = window.Capacitor, P = C && C.Plugins;
+  try{
+    if(C && C.isNativePlatform && C.isNativePlatform() && P && P.Filesystem && P.Share){
+      let b64 = data;
+      if(bin){ let s=""; for(let i=0;i<data.length;i+=0x8000) s+=String.fromCharCode.apply(null,data.subarray(i,i+0x8000)); b64=btoa(s); }
+      const w = await P.Filesystem.writeFile(bin ? {path:name, data:b64, directory:"CACHE"} : {path:name, data:data, directory:"CACHE", encoding:"utf8"});
+      await P.Share.share({title:name, url:w.uri, dialogTitle:"Envoyer / enregistrer "+name}); return;
+    }
+  }catch(err){ if(String(err).includes("cancel")) return; }
+  try{
+    const f = new File([data], name, {type:mime});
+    if(navigator.canShare && navigator.canShare({files:[f]})){ await navigator.share({files:[f]}); return; }
+  }catch(err){ if(err && err.name==="AbortError") return; }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([data],{type:mime})); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  toast("Fichier téléchargé");
+}
+function exportSummary(){
+  const list=inMonth(); if(!list.length){ toast("Rien à exporter"); return; }
+  const rows=[["Pièce","Client(s)","Code(s)","Pièces mesurées","Heures mesure","Heures programme","Heures totales","Pièces / heure"]];
+  for(const g of group(list,"piece")) rows.push([g.key,[...g.clients].join(" / "),[...g.codes].join(" / "),g.qty,csvNum(g.hm),csvNum(g.hp),csvNum(g.ht),g.rate==null?"":csvNum(g.rate)]);
+  const T=totals(list); rows.push(["TOTAL","","",T.qty,csvNum(T.hm),csvNum(T.hp),csvNum(T.ht),T.rate==null?"":csvNum(T.rate)]);
+  sendFile(`bilan-${view.month}.csv`, csv(rows), "text/csv");
+}
+function exportDetail(){
+  const list=[...inMonth()].sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)); if(!list.length){ toast("Rien à exporter"); return; }
+  const rows=[["Date","Début","Fin","Durée (h)","Type","Client","Pièce","Code","Pièces","Note"]];
+  for(const e of list) rows.push([e.date.split("-").reverse().join("/"),e.start,e.end,csvNum(durH(e)),e.type==="programme"?"Programme":"Mesure",e.client,e.piece,e.code,e.type==="programme"?"":e.qty,e.note]);
+  sendFile(`detail-${view.month}.csv`, csv(rows), "text/csv");
+}
+
+
+/* ================= Export Excel (.xlsx) : 1 onglet par mois ================= */
+const XLSX_MIME="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+function colL(n){ let s=""; while(n>0){ const m=(n-1)%26; s=String.fromCharCode(65+m)+s; n=Math.floor((n-1)/26); } return s; }
+const xe = v => String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,"");
+const serial = ds => Math.round(Date.UTC(+ds.slice(0,4),+ds.slice(5,7)-1,+ds.slice(8,10))/86400000)+25569;
+/* styles : 0 normal,1 gras,2 date,3 hh:mm,4 [h]:mm,5 entête,6 total jaune,7 total jaune [h]:mm,8 0.00,9 total jaune 0.00,10 gras 0.00 */
+const XSTYLES=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="hh:mm"/><numFmt numFmtId="166" formatCode="[h]:mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="11"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" wrapText="1"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="166" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1"/><xf numFmtId="2" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/></cellXfs></styleSheet>`;
+
+function monthSheet(ym, list){
+  const rows=[]; const merges=[];
+  const put=(r,c,cell)=>{ (rows[r]=rows[r]||{})[c]=cell; };
+  const S_=(r,c,t,s)=>put(r,c,{t:"s",v:t,s:s||0}), N_=(r,c,v,s)=>put(r,c,{t:"n",v,s:s||0}), F_=(r,c,f,v,s)=>put(r,c,{t:"n",f,v,s:s||0});
+  const ents=[...list].sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));
+  const pieces=[...new Set(ents.map(e=>e.piece))].sort((a,b)=>a.localeCompare(b,"fr",{numeric:true}));
+  const n=pieces.length, P0=11, H0=P0+n+1, NOTE=H0+n; // blocs Pièces / Heures
+  S_(1,1,monthLabel(ym).replace(/^./,c=>c.toUpperCase()),1);
+  S_(3,P0,"Pièces",5); S_(3,H0,"Heures",5);
+  for(let k=1;k<n;k++){ S_(3,P0+k,"",5); S_(3,H0+k,"",5); }
+  if(n>1){ merges.push(`${colL(P0)}3:${colL(P0+n-1)}3`,`${colL(H0)}3:${colL(H0+n-1)}3`); }
+  ["Date","Début","Fin","Durée","Durée (h)","Type","Client","Pièce","Code","Pièces mesurées"].forEach((t,i)=>S_(4,i+1,t,5));
+  pieces.forEach((p,k)=>{ S_(4,P0+k,p,5); S_(4,H0+k,p,5); });
+  S_(4,NOTE,"Note",5);
+  const r0=5; let sumQ=0, sumH=0; const sp=pieces.map(()=>0), sh=pieces.map(()=>0), shm=pieces.map(()=>0), shp=pieces.map(()=>0);
+  ents.forEach((e,i)=>{
+    const r=r0+i, d=((toMin(e.end)-toMin(e.start)+1440)%1440)/1440, hh=Math.round(d*24*1e4)/1e4;
+    N_(r,1,serial(e.date),2); N_(r,2,toMin(e.start)/1440,3); N_(r,3,toMin(e.end)/1440,3);
+    F_(r,4,`MOD(C${r}-B${r},1)`,d,4); F_(r,5,`ROUND(D${r}*24,4)`,hh,8);
+    S_(r,6,e.type==="programme"?"Programme":"Mesure"); S_(r,7,e.client||""); S_(r,8,e.piece||""); S_(r,9,e.code||"");
+    const q = e.type==="programme" ? 0 : (Number(e.qty)||0);
+    if(e.type!=="programme") N_(r,10,q);
+    sumQ+=q; sumH+=hh;
+    pieces.forEach((p,k)=>{ const m=e.piece===p;
+      F_(r,P0+k,`IF($H${r}=${colL(P0+k)}$4,$J${r},0)`,m?q:0);
+      F_(r,H0+k,`IF($H${r}=${colL(H0+k)}$4,$E${r},0)`,m?hh:0,8);
+      if(m){ sp[k]+=q; sh[k]+=hh; if(e.type==="programme") shp[k]+=hh; else shm[k]+=hh; } });
+    if(e.note) S_(r,NOTE,e.note);
+  });
+  const rl=r0+ents.length-1, T=rl+2, rng=c=>`${colL(c)}${r0}:${colL(c)}${rl}`;
+  S_(T,1,"TOTAL",6); for(let c=2;c<=3;c++) S_(T,c,"",6);
+  F_(T,4,`SUM(${rng(4)})`,sumH/24,7); F_(T,5,`SUM(${rng(5)})`,sumH,9);
+  for(let c=6;c<=9;c++) S_(T,c,"",6);
+  F_(T,10,`SUM(${rng(10)})`,sumQ,6);
+  pieces.forEach((p,k)=>{ F_(T,P0+k,`SUM(${rng(P0+k)})`,sp[k],6); F_(T,H0+k,`SUM(${rng(H0+k)})`,sh[k],9); });
+  S_(T+1,1,"dont mesure (h)",1); S_(T+2,1,"dont programme (h)",1);
+  pieces.forEach((p,k)=>{ const c=colL(H0+k);
+    F_(T+1,H0+k,`SUMIFS(${rng(H0+k)},$F$${r0}:$F$${rl},"Mesure")`,shm[k],8);
+    F_(T+2,H0+k,`SUMIFS(${rng(H0+k)},$F$${r0}:$F$${rl},"Programme")`,shp[k],8); });
+  S_(T+4,1,"nb pièce/heure (mesure + programme)",1);
+  F_(T+4,10,`IF(E${T}>0,J${T}/E${T},0)`,sumH>0?sumQ/sumH:0,10);
+  pieces.forEach((p,k)=>F_(T+4,P0+k,`IF(${colL(H0+k)}${T}>0,${colL(P0+k)}${T}/${colL(H0+k)}${T},0)`,sh[k]>0?sp[k]/sh[k]:0,10));
+  const widths=[12,8,8,9,10,11,14,14,12,10]; const cols=[]; for(let c=1;c<=NOTE;c++) cols.push(c<=10?widths[c-1]:(c===H0-1?3:c===NOTE?28:12));
+  let xml=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="3" ySplit="4" topLeftCell="D5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols>`
+    + cols.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join("") + `</cols><sheetData>`;
+  rows.forEach((row,r)=>{ if(!row) return; xml+=`<row r="${r}">`;
+    Object.keys(row).map(Number).sort((a,b)=>a-b).forEach(c=>{ const x=row[c], ref=colL(c)+r, st=x.s?` s="${x.s}"`:"";
+      if(x.t==="s") xml+=`<c r="${ref}" t="inlineStr"${st}><is><t xml:space="preserve">${xe(x.v)}</t></is></c>`;
+      else xml+=`<c r="${ref}"${st}>${x.f?`<f>${xe(x.f)}</f>`:""}<v>${x.v}</v></c>`; });
+    xml+=`</row>`; });
+  xml+=`</sheetData>`+(merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join("")}</mergeCells>`:"")+`</worksheet>`;
+  return xml;
+}
+
+const CRC=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
+const crc32=b=>{ let c=0xFFFFFFFF; for(let i=0;i<b.length;i++) c=CRC[(c^b[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; };
+function zip(files){ // files: [[nom, texte]] — stockage sans compression
+  const enc=new TextEncoder(), parts=[], central=[]; let off=0;
+  for(const [name,text] of files){
+    const nb=enc.encode(name), db=enc.encode(text), crc=crc32(db);
+    const lh=new DataView(new ArrayBuffer(30)); lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true);
+    lh.setUint32(14,crc,true); lh.setUint32(18,db.length,true); lh.setUint32(22,db.length,true); lh.setUint16(26,nb.length,true);
+    parts.push(new Uint8Array(lh.buffer),nb,db);
+    const ch=new DataView(new ArrayBuffer(46)); ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true);
+    ch.setUint32(16,crc,true); ch.setUint32(20,db.length,true); ch.setUint32(24,db.length,true); ch.setUint16(28,nb.length,true); ch.setUint32(42,off,true);
+    central.push(new Uint8Array(ch.buffer),nb); off+=30+nb.length+db.length;
+  }
+  const csz=central.reduce((a,b)=>a+b.length,0), end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true); end.setUint16(8,files.length,true); end.setUint16(10,files.length,true); end.setUint32(12,csz,true); end.setUint32(16,off,true);
+  const all=[...parts,...central,new Uint8Array(end.buffer)], out=new Uint8Array(off+csz+22); let p=0; for(const a of all){ out.set(a,p); p+=a.length; } return out;
+}
+function buildXlsx(){
+  const months=[...new Set(S.entries.map(e=>e.date.slice(0,7)))].sort();
+  const sheets=months.map(ym=>({name:monthLabel(ym).replace(/^./,c=>c.toUpperCase()), xml:monthSheet(ym,S.entries.filter(e=>e.date.slice(0,7)===ym))}));
+  const ns='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"', rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const hd='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const files=[
+    ["[Content_Types].xml",hd+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`+sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")+`</Types>`],
+    ["_rels/.rels",hd+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml",hd+`<workbook ${ns} xmlns:r="${rel}"><sheets>`+sheets.map((s,i)=>`<sheet name="${xe(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")+`</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`],
+    ["xl/_rels/workbook.xml.rels",hd+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${rel}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")+`<Relationship Id="rId${sheets.length+1}" Type="${rel}/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml",XSTYLES],
+    ...sheets.map((s,i)=>[`xl/worksheets/sheet${i+1}.xml`,s.xml])
+  ];
+  return zip(files);
+}
+function exportXlsx(){
+  if(!S.entries.length){ toast("Rien à exporter"); return; }
+  sendFile(`heures-mesure-${todayStr()}.xlsx`, buildXlsx(), XLSX_MIME);
+}
+
+/* ================= Evénements ================= */
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if(!b) return;
+  if(b.dataset.tab){ view.tab=b.dataset.tab; render(); scrollTo(0,0); return; }
+  if(b.dataset.type){ readStartForm(); view.type=b.dataset.type; render(); return; }
+  if(b.dataset.by){ view.by=b.dataset.by; render(); return; }
+  if(b.dataset.edit){ const e=S.entries.find(x=>x.id===b.dataset.edit); if(e) openDialog({...e}); return; }
+  switch(b.dataset.act){
+    case "mprev": if(view.month==="all") view.month=todayStr().slice(0,7); view.month=shiftMonth(view.month,-1); render(); break;
+    case "mnext": if(view.month==="all") view.month=todayStr().slice(0,7); view.month=shiftMonth(view.month,1); render(); break;
+    case "mall": view.month = view.month==="all" ? todayStr().slice(0,7) : "all"; render(); break;
+    case "start": startRun(); break;
+    case "stop": stopRun(); break;
+    case "switch": { const r=S.running; const nt=r.type==="programme"?"mesure":"programme";
+      stopRun(()=>{ S.running={type:nt,piece:r.piece,client:r.client,code:r.code,start:Date.now()}; save(); render(); }); break; }
+    case "cancelrun": if(confirm("Annuler la session en cours sans l'enregistrer ?")){ S.running=null; save(); render(); } break;
+    case "manual": { readStartForm(); const n=new Date(); openDialog({type:view.type,date:todayStr(n),start:"",end:hhmm(n),client:view.client||"",piece:view.piece||"",code:view.code||"",qty:"",note:""}); break; }
+    case "xlsx": exportXlsx(); break;
+    case "connect": connect(); break;
+    case "syncnow": C.err=""; syncNow(true).then(()=>{}); break;
+    case "pull": pullMerge(); break;
+    case "disc": if(confirm("Arrêter la sauvegarde sur Google Sheet ? (le Sheet reste tel quel)")){ C={}; saveC(); renderStatus(); render(); } break;
+    case "copygs": { const t=document.getElementById("gs-src").textContent.trim();
+      (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast("Script copié"),()=>{ const a=document.createElement("textarea"); a.value=t; document.body.appendChild(a); a.select(); try{document.execCommand("copy");toast("Script copié");}catch(e){toast("Copie impossible");} a.remove(); }); break; }
+    case "csvsum": exportSummary(); break;
+    case "csvdet": exportDetail(); break;
+    case "bak": sendFile(`sauvegarde-heures-${todayStr()}.json`, JSON.stringify(S), "application/json"); break;
+    case "restore": $("#restore").click(); break;
+    case "wipe": if(confirm("Effacer TOUTES les données de ce téléphone ?") && confirm("Vraiment tout effacer ? C'est définitif.")){ S={entries:[],running:null}; save(); render(); } break;
+  }
+});
+document.addEventListener("change", ev => {
+  if(ev.target.id==="g-delay"){ C.delay=Number(ev.target.value); saveC(); toast(C.delay?`Sauvegarde toutes les ${C.delay>=60?"heures":C.delay+" min"}`:"Sauvegarde après chaque modification"); scheduleSync(); return; }
+  if(ev.target.id==="f-piece"){ const p=ev.target.value.trim(); const last=sorted(S.entries).find(x=>x.piece===p);
+    if(last){ if(!$("#f-client").value) $("#f-client").value=last.client||""; if(!$("#f-code").value) $("#f-code").value=last.code||""; } }
+  if(ev.target.id==="restore" && ev.target.files[0]){
+    const rd=new FileReader(); rd.onload=()=>{ try{ const d=JSON.parse(rd.result); if(!Array.isArray(d.entries)) throw 0;
+      if(confirm(`Remplacer les données actuelles par la sauvegarde (${d.entries.length} lignes) ?`)){ S={entries:d.entries,running:d.running||null}; save(); render(); toast("Restauré"); } }
+      catch(e){ toast("Fichier invalide"); } }; rd.readAsText(ev.target.files[0]); ev.target.value="";
+  }
+});
+if(!S.running) view.tab="saisie";
+render(); renderStatus(); syncNow();
+</script>
+</body>
+</html>

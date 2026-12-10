@@ -1,0 +1,15 @@
+HEURES MESURE - application Android (APK release signé)
+
+UNE SEULE FOIS - clé de signature
+1. Sur GitHub : votre dépôt > Settings > Secrets and variables > Actions > New repository secret.
+2. Créez 2 secrets avec les valeurs du fichier SECRETS-GITHUB.txt :
+   KEYSTORE_PASSWORD   et   KEYSTORE_BASE64   (noms exacts).
+
+OBTENIR L'APK
+1. Déposez TOUT le contenu de ce dossier dans le dépôt (y compris .github, www, android-res...).
+2. Onglet Actions > "Build APK release" > Run workflow. Environ 5 à 8 minutes.
+3. Ouvrez l'exécution terminée > Artifacts > "Heures-Mesure-APK" (zip) > Heures-Mesure.apk.
+4. Envoyez-le sur le téléphone et installez-le ("sources inconnues" à autoriser).
+Les versions suivantes se mettent à jour par-dessus sans perdre les données (même clé).
+
+SAUVEGARDE GOOGLE SHEET : voir google-sheet/Code.gs et l'onglet Données de l'application.
