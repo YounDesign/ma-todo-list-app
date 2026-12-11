@@ -74,8 +74,8 @@ jobs:
       - name: Widget, raccourcis d'icône et liens profonds
         run: |
           RES=android/app/src/main/res
-          mkdir -p "$RES/layout" "$RES/xml" "$RES/drawable" android/app/src/main/java/fr/youndesign/pkm
-          cp android-extras/QuickNoteWidget.java android/app/src/main/java/fr/youndesign/pkm/
+          mkdir -p "$RES/layout" "$RES/xml" "$RES/drawable" android/app/src/main/java/fr/younote/app
+          cp android-extras/QuickNoteWidget.java android/app/src/main/java/fr/younote/app/
           cp android-extras/widget_quick.xml "$RES/layout/"
           cp android-extras/widget_bg.xml "$RES/drawable/"
           cp android-extras/widget_quick_info.xml android-extras/shortcuts.xml "$RES/xml/"
@@ -104,7 +104,7 @@ jobs:
             echo "::warning::Secrets KEYSTORE_BASE64 / KEYSTORE_PASSWORD absents : clé jetable. L'APK ne pourra pas se mettre à jour par-dessus la version installée."
             KS_PASS="jetable-$RANDOM$RANDOM"
             keytool -genkeypair -keystore ~/.android/debug.keystore -storepass "$KS_PASS" -keypass "$KS_PASS" \
-              -alias youndesign -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YounDesign"
+              -alias youndesign -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YouNote"
           fi
           echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
           cat >> build.gradle <<'GRADLE'
@@ -128,18 +128,18 @@ jobs:
           ./gradlew assembleDebug --no-daemon --console=plain
 
       - name: Renommer l'APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk YounDesign.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk YouNote.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: YounDesign-apk
-          path: YounDesign.apk
+          name: YouNote-apk
+          path: YouNote.apk
 
       - name: Publier dans Releases (lien direct de téléchargement)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "apk-${{ github.run_number }}" YounDesign.apk \
-            --title "YounDesign APK #${{ github.run_number }}" \
-            --notes "APK Android compilé automatiquement. Télécharge YounDesign.apk puis installe-le." \
+          gh release create "apk-${{ github.run_number }}" YouNote.apk \
+            --title "YouNote APK #${{ github.run_number }}" \
+            --notes "APK Android compilé automatiquement. Télécharge YouNote.apk puis installe-le." \
             --latest
