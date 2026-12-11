@@ -93,8 +93,13 @@ jobs:
           mkdir -p ~/.android
           rm -f ~/.android/debug.keystore
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
-            KS_PASS="$KEYSTORE_PASSWORD"
+            # on retire espaces et retours à la ligne qui se glissent souvent dans un copier-coller
+            echo "$KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > ~/.android/debug.keystore || true
+            KS_PASS="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d ' \r\n')"
+            if ! keytool -list -keystore ~/.android/debug.keystore -storepass "$KS_PASS" -alias youndesign > /dev/null 2>&1; then
+              echo "::error::Clé de signature illisible. Vérifie les Secrets : KEYSTORE_BASE64 doit être le texte COMPLET sur une seule ligne, et KEYSTORE_PASSWORD le mot de passe exact."
+              exit 1
+            fi
           else
             echo "::warning::Secrets KEYSTORE_BASE64 / KEYSTORE_PASSWORD absents : clé jetable. L'APK ne pourra pas se mettre à jour par-dessus la version installée."
             KS_PASS="jetable-$RANDOM$RANDOM"
@@ -120,7 +125,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --console=plain
 
       - name: Renommer l'APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk YounDesign.apk
