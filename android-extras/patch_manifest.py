@@ -16,7 +16,7 @@ m = m.replace("</activity>", """    <intent-filter>
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>""", 1)
-m = m.replace("</application>", """    <receiver android:name=".QuickNoteWidget" android:exported="true">
+m = m.replace("</application>", """    <receiver android:name="fr.youndesign.pkm.QuickNoteWidget" android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

@@ -27,7 +27,8 @@ function applyModules() {
   if (rl) rl.hidden = !modOn('recurring');
 }
 const SERVER_VERSION = 8;
-const APP_BUILD = 8; // numéro de cette version de l'app (affiché dans ⚙︎) // numéro attendu dans Code.gs (const VERSION)
+const APP_BUILD = 8; // numéro de cette version de l'app (affiché dans ⚙︎)
+document.addEventListener('DOMContentLoaded', () => { const v = document.getElementById('brand-ver'); if (v) v.textContent = 'v' + APP_BUILD; }); // numéro attendu dans Code.gs (const VERSION)
 
 // ---------- stockage local (protégé : peut échouer en navigation privée) ----------
 const store = {

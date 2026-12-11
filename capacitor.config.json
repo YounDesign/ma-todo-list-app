@@ -1,6 +1,15 @@
 {
-  "appId": "com.mesures.heures",
-  "appName": "Heures Mesure",
+  "appId": "fr.youndesign.pkm",
+  "appName": "YounDesign",
   "webDir": "www",
-  "android": { "backgroundColor": "#14202b" }
+  "backgroundColor": "#f4f1ec",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat",
+      "iconColor": "#1D1B18"
+    }
+  }
 }

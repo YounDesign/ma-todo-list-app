@@ -129,3 +129,17 @@ Accueil (désactivé par défaut), Notes du jour, Journal, Tendances, Long terme
 - **⭐ Épinglés** : bouton ☆ sur chaque carte, onglet dédié (module activable).
 - **Version navigateur / PC** : le workflow la publie maintenant sur GitHub Pages (Settings → Pages → Source : GitHub Actions).
   Le service worker prend toujours la dernière version dès qu'il y a du réseau. ⚙︎ affiche le numéro de version de l'app.
+
+## Installer l'application
+
+**Windows (Edge ou Chrome)** : ouvre l'adresse du site (Settings → Pages), connecte-toi (URL `/exec` + mot de passe),
+puis icône « Installer l'application » dans la barre d'adresse (ou ⋯ → Applications → Installer ce site comme application).
+
+**Android (APK)** : sur le téléphone, ouvre l'onglet **Releases** du dépôt, télécharge `YounDesign.apk`, ouvre-le et autorise
+l'installation depuis ce navigateur. Lance l'app, connecte-toi. Widget : appui long sur l'écran d'accueil → Widgets → YounDesign.
+
+## Clé de signature (mise à jour sans désinstaller)
+
+La clé n'est PAS dans le dépôt : elle vient des Secrets GitHub `KEYSTORE_BASE64` et `KEYSTORE_PASSWORD`
+(Settings → Secrets and variables → Actions). Sans eux, le build crée une clé jetable (l'APK s'installe, mais
+chaque nouvelle version demande de désinstaller l'ancienne). Après un changement de clé, désinstalle l'ancienne app une fois.

@@ -8,15 +8,25 @@ import android.content.Intent;
 import android.net.Uri;
 import android.widget.RemoteViews;
 
-/** Widget d'écran d'accueil : deux boutons qui ouvrent l'app sur « note rapide » ou « journal ». */
+/**
+ * Widget d'écran d'accueil : deux boutons qui ouvrent l'app sur « note rapide » ou « journal ».
+ * Les ressources sont retrouvées par leur nom (pas de classe R) : ça marche quel que soit le namespace du projet.
+ */
 public class QuickNoteWidget extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+        String pkg = context.getPackageName();
+        int layout = context.getResources().getIdentifier("widget_quick", "layout", pkg);
+        int idNote = context.getResources().getIdentifier("w_note", "id", pkg);
+        int idJournal = context.getResources().getIdentifier("w_journal", "id", pkg);
+        if (layout == 0) {
+            return;
+        }
         for (int id : ids) {
-            RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_quick);
-            views.setOnClickPendingIntent(R.id.w_note, open(context, "youndesign://note", 1));
-            views.setOnClickPendingIntent(R.id.w_journal, open(context, "youndesign://journal", 2));
+            RemoteViews views = new RemoteViews(pkg, layout);
+            views.setOnClickPendingIntent(idNote, open(context, "youndesign://note", 1));
+            views.setOnClickPendingIntent(idJournal, open(context, "youndesign://journal", 2));
             manager.updateAppWidget(id, views);
         }
     }
