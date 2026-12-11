@@ -71,24 +71,46 @@ jobs:
           MANIFEST=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application#' "$MANIFEST"
 
+      - name: Widget, raccourcis d'icône et liens profonds
+        run: |
+          RES=android/app/src/main/res
+          mkdir -p "$RES/layout" "$RES/xml" "$RES/drawable" android/app/src/main/java/fr/youndesign/pkm
+          cp android-extras/QuickNoteWidget.java android/app/src/main/java/fr/youndesign/pkm/
+          cp android-extras/widget_quick.xml "$RES/layout/"
+          cp android-extras/widget_bg.xml "$RES/drawable/"
+          cp android-extras/widget_quick_info.xml android-extras/shortcuts.xml "$RES/xml/"
+          python3 android-extras/patch_manifest.py
+
       - name: Numéro de version + signature
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           cd android/app
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" build.gradle
           sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" build.gradle
-          # Clé de signature fixe (dans le dépôt) : l'APK se met à jour par-dessus l'ancien
-          # sans désinstaller. Gradle utilise ~/.android/debug.keystore pour signer.
+          # Clé de signature : fournie par les « Secrets » GitHub (jamais dans le dépôt).
           mkdir -p ~/.android
-          cp "$GITHUB_WORKSPACE/signing/youndesign.keystore" ~/.android/debug.keystore
+          rm -f ~/.android/debug.keystore
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+            KS_PASS="$KEYSTORE_PASSWORD"
+          else
+            echo "::warning::Secrets KEYSTORE_BASE64 / KEYSTORE_PASSWORD absents : clé jetable. L'APK ne pourra pas se mettre à jour par-dessus la version installée."
+            KS_PASS="jetable-$RANDOM$RANDOM"
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass "$KS_PASS" -keypass "$KS_PASS" \
+              -alias youndesign -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=YounDesign"
+          fi
+          echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
           cat >> build.gradle <<'GRADLE'
 
           android {
               signingConfigs {
                   debug {
                       storeFile file(System.getProperty("user.home") + "/.android/debug.keystore")
-                      storePassword "youndesign"
+                      storePassword System.getenv("KS_PASS")
                       keyAlias "youndesign"
-                      keyPassword "youndesign"
+                      keyPassword System.getenv("KS_PASS")
                   }
               }
           }
