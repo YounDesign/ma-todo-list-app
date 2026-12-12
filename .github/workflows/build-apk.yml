@@ -121,11 +121,36 @@ jobs:
           }
           GRADLE
 
+      # Garde les téléchargements Gradle d'un build à l'autre (moins de requêtes vers Maven, build plus rapide)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json', 'capacitor.config.json') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Compiler l'APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --console=plain
+          # Maven Central bloque parfois les serveurs GitHub (erreur 429 « Too Many Requests ») : on réessaie.
+          # Une vraie erreur de code, elle, arrête tout de suite.
+          for essai in 1 2 3 4; do
+            set +e
+            ./gradlew assembleDebug --no-daemon --console=plain 2>&1 | tee /tmp/gradle.log
+            code=${PIPESTATUS[0]}
+            set -e
+            if [ "$code" -eq 0 ]; then exit 0; fi
+            if grep -qE "status code 429|Could not GET|Could not resolve|Read timed out|Connection reset|Connect timed out" /tmp/gradle.log; then
+              echo "::warning::Téléchargement bloqué (essai $essai/4). Nouvelle tentative dans $((essai * 60)) s."
+              sleep $((essai * 60))
+            else
+              exit "$code"
+            fi
+          done
+          echo "::error::Maven Central refuse toujours les téléchargements. Relance le workflow dans quelques minutes."
+          exit 1
 
       - name: Renommer l'APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk YouNote.apk
