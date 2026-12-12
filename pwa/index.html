@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>YounDesign PKM</title>
-  <meta name="description" content="Tâches, notes et rappels YounDesign">
+  <title>YouNote</title>
+  <meta name="description" content="Tâches, notes et rappels YouNote">
   <meta name="theme-color" content="#1d1b18">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
@@ -12,11 +12,58 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Écran de secours : si l'app ne démarre pas, on voit l'erreur au lieu d'un écran noir -->
+  <div id="fatal" hidden style="position:fixed;inset:0;z-index:99999;background:#f4f1ec;color:#1d1b18;padding:24px;font:16px/1.5 system-ui,sans-serif;overflow:auto">
+    <h2 style="margin:0 0 8px">⚠️ YouNote n'a pas pu démarrer</h2>
+    <p style="margin:0 0 12px">Rien n'est perdu : tes données sont dans ton Google Sheet.</p>
+    <pre id="fatal-msg" style="white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid #e3ddd3;border-radius:10px;padding:12px;font-size:13px"></pre>
+    <p style="margin:12px 0">
+      <button id="fatal-retry" style="font:inherit;padding:10px 16px;border-radius:10px;border:1px solid #1d1b18;background:#fff;color:#1d1b18">Réessayer</button>
+      <button id="fatal-reset" style="font:inherit;padding:10px 16px;border-radius:10px;border:0;background:#1d1b18;color:#fff">Remettre l'app à zéro</button>
+    </p>
+    <p style="margin:0;font-size:13px;color:#6f6a62">« Remettre à zéro » efface les réglages gardés sur cet appareil et le cache : tu devras te reconnecter (adresse /exec + mot de passe). Les modifications pas encore envoyées seraient perdues.</p>
+  </div>
+  <script>
+    (function () {
+      var shown = false;
+      function show(msg) {
+        if (shown) return;
+        shown = true;
+        var box = document.getElementById('fatal');
+        if (!box) return;
+        document.getElementById('fatal-msg').textContent = msg;
+        box.hidden = false;
+      }
+      window.addEventListener('error', function (e) {
+        var where = e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '';
+        show((e.message || 'Erreur inconnue') + where);
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e.reason;
+        show('Erreur : ' + (r && r.message ? r.message : r));
+      });
+      // Rien affiché au bout de 5 s = l'app est bloquée
+      setTimeout(function () {
+        var l = document.getElementById('login'), a = document.getElementById('app');
+        if (l && a && l.hidden && a.hidden) show('Aucun écran affiché après 5 secondes (le script n\'a pas démarré).');
+      }, 5000);
+      document.addEventListener('DOMContentLoaded', function () {
+        document.getElementById('fatal-retry').onclick = function () { location.reload(); };
+        document.getElementById('fatal-reset').onclick = function () {
+          try { localStorage.clear(); } catch (e) {}
+          var jobs = [];
+          if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.map(function (n) { return caches.delete(n); })); }));
+          if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+          Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+        };
+      });
+    })();
+  </script>
   <!-- Connexion -->
   <section id="login" class="login" hidden>
     <form id="login-form" class="login-card">
       <img src="icons/icon-192.png" alt="" width="72" height="72">
-      <h1>YounDesign PKM</h1>
+      <h1>YouNote</h1>
       <label>Adresse de l'API (Apps Script)
         <input id="login-api" type="url" required placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
       </label>
@@ -31,7 +78,7 @@
   <!-- Application -->
   <div id="app" hidden>
     <header class="topbar">
-      <div class="brand">YounDesign <small id="brand-ver" class="muted"></small></div>
+      <div class="brand">YouNote <small id="brand-ver" class="muted"></small></div>
       <div class="search">
         <input id="search" type="search" placeholder="🔍 Rechercher…" autocomplete="off">
       </div>
@@ -176,6 +223,8 @@
       <label class="check-row"><input type="checkbox" data-pp="j1"><span>+1 jour (même heure)</span></label>
       <label class="check-row"><input type="checkbox" data-pp="d7"><span>+7 jours</span></label>
       <label class="check-row"><input type="checkbox" data-pp="d30"><span>+30 jours</span></label>
+      <label>Notes du jour : dossier par défaut <input id="ui-dfolder" autocomplete="off" placeholder="Notes du jour"></label>
+      <label>Notes du jour : sous-thème (titre) par défaut <input id="ui-dtitle" autocomplete="off" placeholder="Divers"></label>
       <label class="check-row"><input type="checkbox" id="ui-img"><span>Charger les photos automatiquement</span></label>
     </div>
     <h3 class="set-title">🔔 Notifications de l'app</h3>
