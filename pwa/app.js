@@ -1,4 +1,4 @@
-/* YounDesign PKM — application (PWA)
+/* YouNote — application (PWA)
  * Données : ton Google Sheet, via l'API Apps Script.
  * Affichage instantané depuis le cache local, puis mise à jour en arrière-plan.
  */
@@ -10,11 +10,13 @@ const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', 
 const MAX_IMG = 45000;
 const DAILY = 'Notes du jour';
 const MODS_DEFAULT = { pins: true, home: false, daynotes: true, journal: true, insights: true, long: true, recurring: true, mail: true, search: true, pc: true, keys: true };
-const UI_DEFAULT = { start: 'auto', pp: ['h', 'eve', 'd1', 'j1', 'd7', 'd30'], hours: 4, eve: '20:00', autoImg: false };
+const UI_DEFAULT = { dailyFolder: 'Notes du jour', dailyTitle: 'Divers', start: 'auto', pp: ['h', 'eve', 'd1', 'j1', 'd7', 'd30'], hours: 4, eve: '20:00', autoImg: false };
 function uiCfg() {
   const c = store.get(KEY.ui, {});
   return Object.assign({}, UI_DEFAULT, c, { pp: Array.isArray(c.pp) ? c.pp : UI_DEFAULT.pp, mods: Object.assign({}, MODS_DEFAULT, c.mods) });
 }
+const dailyFolder = () => (uiCfg().dailyFolder || '').trim() || DAILY;
+const dailyTitle = () => (typeof uiCfg().dailyTitle === 'string' ? uiCfg().dailyTitle.trim() : 'Divers');
 const modOn = k => uiCfg().mods[k] !== false;
 const TAB_MOD = { pins: 'pins', home: 'home', daynotes: 'daynotes', journal: 'journal', long: 'long' };
 
@@ -724,10 +726,13 @@ function removeItem(it, ask = true) {
 function addQuickNote(text) {
   const raw = text.trim();
   if (!raw) return;
+  // Le texte tapé va dans le CONTENU ; le titre est le sous-thème par défaut (« Divers », réglable dans ⚙︎).
+  // Si tu as vidé ce réglage, on retombe sur l'ancien comportement : première ligne = titre.
+  const dt = dailyTitle();
   const lines = raw.split('\n');
-  const titre = lines[0].slice(0, 120);
-  const contenu = (lines[0].slice(120) + '\n' + lines.slice(1).join('\n')).trim();
-  const payload = { gros_titre: DAILY, titre, contenu, echeance: '', google_type: HOUR_TYPE, liste: 'jour' };
+  const titre = dt || lines[0].slice(0, 120);
+  const contenu = dt ? raw : (lines[0].slice(120) + '\n' + lines.slice(1).join('\n')).trim();
+  const payload = { gros_titre: dailyFolder(), titre, contenu, echeance: '', google_type: HOUR_TYPE, liste: 'jour' };
   const local = Object.assign({ id: 'tmp-' + Date.now() + Math.random().toString(36).slice(2, 6), status: 'En cours', compteur_relance: '0', date_archive: '', cal_event_id: '', has_image: false, type: 'Note', cree_le: nowLocal() }, payload);
   upsertLocal(local);
   queueWrite('save', { item: payload }, local.id);
@@ -787,9 +792,16 @@ function openForm(item, preset) {
   $$('input[name=google_type]', f).forEach(r => { r.checked = r.value === gtype; });
   updatePhotoState();
   updateDateClear();
+  // Note du jour : dossier et sous-thème (titre) déjà remplis, curseur directement dans le contenu
+  const isDaily = !item && src.liste === 'jour';
+  if (isDaily) {
+    if (!f.gros_titre.value) f.gros_titre.value = dailyFolder();
+    if (!f.titre.value) f.titre.value = dailyTitle();
+  }
   fillDatalists(f.gros_titre.value);
   $('#form-dialog').showModal();
-  if (!item && !f.gros_titre.value) setTimeout(() => f.gros_titre.focus(), 50);
+  if (isDaily) setTimeout(() => f.contenu.focus(), 80);
+  else if (!item && !f.gros_titre.value) setTimeout(() => f.gros_titre.focus(), 50);
 }
 
 function updateDateClear() { $('#date-clear').hidden = !$('#item-form').date.value; }
@@ -1033,7 +1045,7 @@ async function syncNotifications() {
       if (dn.length) {
         out.push({
           id: 2000, title: '🧹 Ménage des notes du jour',
-          body: `${dn.length} note${dn.length > 1 ? 's' : ''} à trier : ${dn.slice(0, 3).map(it => it.titre).join(', ')}${dn.length > 3 ? '…' : ''}`,
+          body: `${dn.length} note${dn.length > 1 ? 's' : ''} à trier : ${dn.slice(0, 3).map(it => noteLabel(it)).join(', ')}${dn.length > 3 ? '…' : ''}`,
           schedule: { on: { hour: hh || 0, minute: mm || 0 }, allowWhileIdle: true }, extra: { tab: 'daynotes' },
         });
       }
@@ -1117,7 +1129,7 @@ async function testNotif() {
   if (!(await notifPermission(true))) { toast('⚠️ Notifications refusées par Android'); return; }
   try {
     await ln.schedule({ notifications: [{
-      id: 9999, title: '🔔 YounDesign', body: 'Les notifications fonctionnent ✅',
+      id: 9999, title: '🔔 YouNote', body: 'Les notifications fonctionnent ✅',
       schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true }, extra: { tab: 'daynotes' },
     }] });
     toast('Notification dans 5 secondes… (quitte l\'app pour voir)');
@@ -1383,8 +1395,14 @@ const MAIL_EXAMPLES = [
   { nom: '💡 Idée', to: 'moi', sujet: '💡 Idée : {titre}', corps: '{titre}\n\n{contenu}' },
 ];
 let mailItem = null;
+/** Libellé court d'une note : pour une note du jour au titre générique, le début du contenu. */
+function noteLabel(it, max = 40) {
+  const c = String(it.contenu || '').trim();
+  return it.liste === 'jour' && c && it.titre === dailyTitle() ? c.split('\n')[0].slice(0, max) : it.titre;
+}
+
 const fillVars = (tpl, it) => String(tpl).replace(/\{(titre|contenu|dossier|date)\}/g, (_, k) => ({
-  titre: it.titre, contenu: it.contenu || '', dossier: it.gros_titre,
+  titre: noteLabel(it, 80), contenu: it.contenu || '', dossier: it.gros_titre,
   date: it.echeance ? fmtDt(parseDt(it.echeance), false) : '',
 }[k] || ''));
 
@@ -1492,6 +1510,8 @@ function initUi() {
   $('#ui-hours').value = u.hours;
   $('#ui-eve').value = u.eve;
   $('#ui-img').checked = u.autoImg;
+  $('#ui-dfolder').value = u.dailyFolder;
+  $('#ui-dtitle').value = u.dailyTitle;
   $$('[data-pp]').forEach(c => { c.checked = u.pp.includes(c.dataset.pp); });
 }
 
@@ -1501,6 +1521,8 @@ function saveUi() {
     hours: Math.min(72, Math.max(1, parseInt($('#ui-hours').value, 10) || 4)),
     eve: $('#ui-eve').value || '20:00',
     autoImg: $('#ui-img').checked,
+    dailyFolder: $('#ui-dfolder').value.trim(),
+    dailyTitle: $('#ui-dtitle').value.trim(),
     pp: $$('[data-pp]').filter(c => c.checked).map(c => c.dataset.pp),
     mods: Object.fromEntries($$('[data-mod]').map(c => [c.dataset.mod, c.checked])),
   });
@@ -1509,7 +1531,7 @@ function saveUi() {
 }
 
 function bindJournalMail() {
-  ['#ui-start', '#ui-hours', '#ui-eve', '#ui-img'].forEach(s => $(s).addEventListener('change', saveUi));
+  ['#ui-start', '#ui-hours', '#ui-eve', '#ui-img', '#ui-dfolder', '#ui-dtitle'].forEach(s => $(s).addEventListener('change', saveUi));
   $$('[data-pp]').forEach(c => c.addEventListener('change', saveUi));
   $$('[data-mod]').forEach(c => c.addEventListener('change', saveUi));
   ['#srv-dm', '#srv-dm-h', '#srv-de', '#srv-de-h', '#srv-bk', '#srv-bk-f', '#srv-bk-fmt'].forEach(s => $(s).addEventListener('change', saveServerMods));
@@ -1517,7 +1539,7 @@ function bindJournalMail() {
     toast('💾 Sauvegarde en cours…');
     try {
       const r = await api('backup_now');
-      toast(`💾 Fait : « ${r.name} » (${r.kept}/4 copies dans le dossier Drive « YounDesign sauvegardes »)`);
+      toast(`💾 Fait : « ${r.name} » (${r.kept}/4 copies dans le dossier Drive « YouNote sauvegardes »)`);
     } catch (e) {
       toast('⚠️ ' + e.message + ' (première fois : exécute testerSauvegarde dans l\'éditeur Apps Script pour autoriser Drive)');
     }
@@ -1570,7 +1592,7 @@ function bindJournalMail() {
   $('#mail-close').addEventListener('click', () => $('#mail-dialog').close());
   $('#mail-manage').addEventListener('click', () => { $('#mail-dialog').close(); openTpl(); });
   $('#btn-mailtest').addEventListener('click', () => {
-    queueWrite('mail_send', { to: 'moi', subject: '✅ Test YounDesign', body: 'Si tu lis ceci, les e-mails de l\'app fonctionnent.' });
+    queueWrite('mail_send', { to: 'moi', subject: '✅ Test YouNote', body: 'Si tu lis ceci, les e-mails de l\'app fonctionnent.' });
     $('#settings-dialog').close();
     toast(navigator.onLine === false ? savedMsg('') : '📨 Envoi du test…');
   });
@@ -1614,7 +1636,7 @@ function quickNoteFocus() {
     switchTab('daynotes');
     setTimeout(() => $('#quick-text').focus(), 150);
   } else {
-    openForm(null, { liste: 'jour', gros_titre: DAILY });
+    openForm(null, { liste: 'jour', gros_titre: dailyFolder() });
   }
 }
 
@@ -1713,7 +1735,7 @@ function bind() {
 
   $('#fab').addEventListener('click', () => {
     if (state.tab === 'journal') { openJournal(); return; }
-    const preset = state.tab === 'long' ? { liste: 'long' } : state.tab === 'daynotes' ? { liste: 'jour', gros_titre: DAILY } : {};
+    const preset = state.tab === 'long' ? { liste: 'long' } : state.tab === 'daynotes' ? { liste: 'jour', gros_titre: dailyFolder() } : {};
     openForm(null, preset);
   });
   $('#quick-form').addEventListener('submit', ev => {
@@ -1728,6 +1750,13 @@ function bind() {
   const f = $('#item-form');
   f.addEventListener('submit', submitForm);
   f.addEventListener('input', saveDraft);
+  f.liste.addEventListener('change', () => {          // « Note du jour » choisie à la main : mêmes automatismes
+    if (state.editing || f.liste.value !== 'jour') return;
+    if (!f.gros_titre.value) f.gros_titre.value = dailyFolder();
+    if (!f.titre.value) f.titre.value = dailyTitle();
+    fillDatalists(f.gros_titre.value);
+    f.contenu.focus();
+  });
   f.date.addEventListener('input', updateDateClear);
   $('#date-clear').addEventListener('click', () => { f.date.value = ''; updateDateClear(); saveDraft(); });
   f.gros_titre.addEventListener('change', () => fillDatalists(f.gros_titre.value.trim()));
