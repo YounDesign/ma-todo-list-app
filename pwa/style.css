@@ -196,7 +196,7 @@ dialog.sheet {
 }
 dialog.sheet::backdrop { background: rgba(20, 18, 15, .45); }
 dialog.sheet > form, dialog.sheet { overflow: auto; }
-#item-form, #settings-dialog, #journal-form, #morning-form, #mailtpl-form, #mail-dialog { padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
+#item-form, #settings-dialog, #journal-form, #morning-form, #vac-form, #mailtpl-form, #mail-dialog { padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
 #item-form { display: grid; gap: 12px; }
 dialog h2 { margin: 0 0 4px; font-size: 1.2rem; }
 .grid2 { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; align-items: end; }
@@ -243,7 +243,7 @@ dialog h2 { margin: 0 0 4px; font-size: 1.2rem; }
   .fab { bottom: 28px; right: 28px; }
   .toast { bottom: 32px; }
   dialog.sheet { margin: auto; border-radius: 20px; max-height: 88vh; }
-  #item-form, #settings-dialog, #journal-form, #morning-form, #mailtpl-form, #mail-dialog { padding: 24px; }
+  #item-form, #settings-dialog, #journal-form, #morning-form, #vac-form, #mailtpl-form, #mail-dialog { padding: 24px; }
 }
 @media (max-width: 380px) {
   .grid2 { grid-template-columns: 1fr; }
@@ -319,3 +319,17 @@ select {
   body.pc-side main, body.pc-side .quick, body.pc-side .sync { margin-left: 210px; }
   body.pc-side .cards { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
 }
+
+/* ---------- Agenda, réordonner, vacances ---------- */
+a.btn, a.icon-btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; color: inherit; }
+#vac-form { display: grid; gap: 12px; }
+.card.lift { position: relative; z-index: 20; box-shadow: 0 12px 32px rgba(0, 0, 0, .28); transition: none; }
+.card.grp-on { outline: 2px dashed var(--line); outline-offset: 2px; }
+.card.drop-before { box-shadow: 0 -5px 0 0 var(--procra); }
+.card.drop-after { box-shadow: 0 5px 0 0 var(--procra); }
+.card[data-grp] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.heat i.vac { box-shadow: inset 0 -4px 0 #3b82f6; }
+.vacbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.vacbar .seg-mini { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.vacbar .seg-mini button { border: 0; background: var(--surface); padding: 6px 10px; font: inherit; font-size: .85rem; cursor: pointer; color: var(--ink); }
+.vacbar .seg-mini button.on { background: var(--accent); color: var(--accent-ink); }

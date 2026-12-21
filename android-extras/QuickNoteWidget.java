@@ -1,4 +1,4 @@
-package fr.youndesign.pkm;
+package fr.younote.app;
 
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
@@ -25,8 +25,8 @@ public class QuickNoteWidget extends AppWidgetProvider {
         }
         for (int id : ids) {
             RemoteViews views = new RemoteViews(pkg, layout);
-            views.setOnClickPendingIntent(idNote, open(context, "youndesign://note", 1));
-            views.setOnClickPendingIntent(idJournal, open(context, "youndesign://journal", 2));
+            views.setOnClickPendingIntent(idNote, open(context, "younote://note", 1));
+            views.setOnClickPendingIntent(idJournal, open(context, "younote://journal", 2));
             manager.updateAppWidget(id, views);
         }
     }

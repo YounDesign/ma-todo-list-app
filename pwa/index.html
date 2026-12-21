@@ -83,6 +83,7 @@
         <input id="search" type="search" placeholder="🔍 Rechercher…" autocomplete="off">
       </div>
       <button id="btn-refresh" class="icon-btn" title="Rafraîchir" aria-label="Rafraîchir">↻</button>
+      <a id="btn-agenda" class="icon-btn" href="https://calendar.google.com/calendar/r" target="_blank" rel="noopener" title="Ouvrir l'agenda" aria-label="Agenda">📅</a>
       <button id="btn-settings" class="icon-btn" title="Réglages" aria-label="Réglages">⚙︎</button>
     </header>
 
@@ -182,6 +183,9 @@
     <div class="nt-box">
       <label class="check-row"><input type="checkbox" data-mod="home"><span>🏠 Accueil : tableau de bord du jour</span></label>
       <label class="check-row"><input type="checkbox" data-mod="pins"><span>⭐ Épingler des éléments (onglet Épinglés)</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="share"><span>📥 Recevoir les partages des autres apps (note du jour)</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="agenda"><span>📅 Lien vers l'agenda (barre du haut et cartes)</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="reorder"><span>↕️ Réordonner par appui long (tâches de même heure)</span></label>
       <label class="check-row"><input type="checkbox" data-mod="daynotes"><span>🗒️ Notes du jour et ménage du soir</span></label>
       <label class="check-row"><input type="checkbox" data-mod="journal"><span>🌙 Journal et check-up du matin</span></label>
       <label class="check-row"><input type="checkbox" data-mod="insights"><span>🔎 Tendances du journal</span></label>
@@ -219,7 +223,15 @@
       <span class="scale-title">Boutons de report sur les tâches</span>
       <div class="inline"><label class="check-row"><input type="checkbox" data-pp="h"><span>Dans N heures :</span></label><input type="number" id="ui-hours" min="1" max="72"></div>
       <div class="inline"><label class="check-row"><input type="checkbox" data-pp="eve"><span>Ce soir à :</span></label><input type="time" id="ui-eve"></div>
-      <label class="check-row"><input type="checkbox" data-pp="d1"><span>Demain 08h</span></label>
+      <div class="grid2">
+        <label>Heure « matin » <input type="time" id="ui-am"></label>
+        <label>Heure « midi » <input type="time" id="ui-noon"></label>
+      </div>
+      <label class="check-row"><input type="checkbox" data-pp="t8"><span>Aujourd'hui (heure du matin)</span></label>
+      <label class="check-row"><input type="checkbox" data-pp="t13"><span>Aujourd'hui (heure de midi)</span></label>
+      <label class="check-row"><input type="checkbox" data-pp="d1"><span>Demain (heure du matin)</span></label>
+      <label class="check-row"><input type="checkbox" data-pp="mon"><span>Lundi prochain (heure du matin)</span></label>
+      <label class="check-row"><input type="checkbox" data-pp="fri"><span>Vendredi, pour le week-end (heure de midi)</span></label>
       <label class="check-row"><input type="checkbox" data-pp="j1"><span>+1 jour (même heure)</span></label>
       <label class="check-row"><input type="checkbox" data-pp="d7"><span>+7 jours</span></label>
       <label class="check-row"><input type="checkbox" data-pp="d30"><span>+30 jours</span></label>
@@ -263,6 +275,14 @@
           <input type="time" id="nt-journal-at" value="21:00">
         </label>
       </div>
+      <label class="check-row"><input type="checkbox" id="nt-persist"><span>Rappels du soir et du matin persistants (ils restent jusqu'à ce que je les touche)</span></label>
+      <label class="check-row"><input type="checkbox" id="nt-stop"><span>Arrêter le rappel quand tout est rempli (sinon il sonne même si c'est fini)</span></label>
+      <label>Bouton « Plus tard » : reporter de
+        <select id="nt-snooze">
+          <option value="10">10 min</option><option value="15">15 min</option><option value="30">30 min</option>
+          <option value="60">1 heure</option><option value="120">2 heures</option>
+        </select>
+      </label>
       <label class="check-row"><input type="checkbox" id="nt-tasks"><span>Rappeler mes tâches à l'échéance <small>(en plus de Google Agenda)</small></span></label>
       <button id="btn-nt-test" type="button" class="btn">🔔 Tester une notification</button>
     </div>
@@ -296,11 +316,13 @@
         <label>⏰ Réveil sonné à <input type="time" name="reveil"></label>
         <label>🚶 Sorti du lit à <input type="time" name="sortie_lit"></label>
       </div>
+      <label class="check-row"><input type="checkbox" name="sans_reveil"><span>⏰ Pas de réveil ce matin</span></label>
       <label>👀 Réveillé à <span class="inline"><input type="time" name="eveil"><button type="button" class="btn sm" data-now="eveil">Maintenant</button></span></label>
       <div class="yn"><span class="scale-title">😱 Mauvais rêve cette nuit ?</span>
         <div class="seg"><label><input type="radio" name="cauchemar" value="0"><span>Non</span></label><label><input type="radio" name="cauchemar" value="1"><span>Oui</span></label></div></div>
       <div class="yn"><span class="scale-title">😨 Panique ou angoisse au réveil ?</span>
         <div class="seg"><label><input type="radio" name="panique" value="0"><span>Non</span></label><label><input type="radio" name="panique" value="1"><span>Oui</span></label></div></div>
+      <label class="check-row"><input type="checkbox" name="vacances"><span>🏖️ Jour de vacances</span></label>
       <label>Commentaire
         <textarea name="commentaire" rows="4" placeholder="Comment s'est passée ta journée ?"></textarea>
       </label>
@@ -313,12 +335,38 @@
     </form>
   </dialog>
 
+  <!-- Vacances -->
+  <dialog id="vac-dialog" class="sheet">
+    <form id="vac-form" method="dialog">
+      <h2>🏖️ Jours de vacances</h2>
+      <p class="muted small">Ces jours sont marqués dans ton journal et pris en compte dans les stats (moyennes et tendances).</p>
+      <div class="grid2">
+        <label>Du <input type="date" name="from" required></label>
+        <label>Au <input type="date" name="to" required></label>
+      </div>
+      <div class="form-actions">
+        <button type="button" id="vac-remove" class="btn">Retirer</button>
+        <span class="spacer"></span>
+        <button type="button" id="vac-cancel" class="btn">Annuler</button>
+        <button type="submit" class="btn primary">Marquer</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Check-up du matin -->
   <dialog id="morning-dialog" class="sheet">
     <form id="morning-form" method="dialog">
       <h2>☀️ Bonjour !</h2>
-      <label>👀 Réveillé à <span class="inline"><input type="time" name="eveil"><button type="button" class="btn sm" data-now="eveil">Maintenant</button></span></label>
+      <p class="muted small" style="margin:0">La veille au soir</p>
+      <div class="grid2">
+        <label>🛏️ Coucher prévu <input type="time" name="coucher_prevu"></label>
+        <label>😴 Endormissement <input type="time" name="coucher_reel"></label>
+      </div>
+      <p class="muted small" style="margin:0">Ce matin</p>
       <label>⏰ Réveil sonné à <input type="time" name="reveil"></label>
+      <label class="check-row"><input type="checkbox" name="sans_reveil"><span>Pas de réveil ce matin</span></label>
+      <label>👀 Réveillé à <span class="inline"><input type="time" name="eveil"><button type="button" class="btn sm" data-now="eveil">Maintenant</button></span></label>
+      <label>🚶 Sorti du lit à <span class="inline"><input type="time" name="sortie_lit"><button type="button" class="btn sm" data-now="sortie_lit">Maintenant</button></span></label>
       <div class="yn"><span class="scale-title">😱 Mauvais rêve cette nuit ?</span>
         <div class="seg"><label><input type="radio" name="cauchemar" value="0"><span>Non</span></label><label><input type="radio" name="cauchemar" value="1"><span>Oui</span></label></div></div>
       <div class="yn"><span class="scale-title">😨 Panique ou angoisse au réveil ?</span>

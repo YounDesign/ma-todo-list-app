@@ -9,14 +9,19 @@ const HOUR_TYPE = 'Événement (Heure)';
 const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', draft: 'yd_draft', notif: 'yd_notif', outbox: 'yd_outbox', ui: 'yd_ui' };
 const MAX_IMG = 45000;
 const DAILY = 'Notes du jour';
-const MODS_DEFAULT = { pins: true, home: false, daynotes: true, journal: true, insights: true, long: true, recurring: true, mail: true, search: true, pc: true, keys: true };
-const UI_DEFAULT = { dailyFolder: 'Notes du jour', dailyTitle: 'Divers', start: 'auto', pp: ['h', 'eve', 'd1', 'j1', 'd7', 'd30'], hours: 4, eve: '20:00', autoImg: false };
+const MODS_DEFAULT = { share: true, agenda: true, reorder: true, pins: true, home: false, daynotes: true, journal: true, insights: true, long: true, recurring: true, mail: true, search: true, pc: true, keys: true };
+const UI_DEFAULT = { dailyFolder: 'Notes du jour', dailyTitle: 'Divers', start: 'auto', pp: ['h', 'eve', 't8', 't13', 'd1', 'j1', 'mon', 'fri', 'd7', 'd30'], ppv: 2, am: '08:00', noon: '13:00', hours: 4, eve: '20:00', autoImg: false, vacFilter: 'all' };
 function uiCfg() {
   const c = store.get(KEY.ui, {});
-  return Object.assign({}, UI_DEFAULT, c, { pp: Array.isArray(c.pp) ? c.pp : UI_DEFAULT.pp, mods: Object.assign({}, MODS_DEFAULT, c.mods) });
+  let pp = Array.isArray(c.pp) ? c.pp : UI_DEFAULT.pp;
+  if ((c.ppv || 1) < 2) pp = pp.concat(['t8', 't13', 'mon', 'fri'].filter(k => !pp.includes(k))); // nouveaux boutons de report
+  return Object.assign({}, UI_DEFAULT, c, { pp, mods: Object.assign({}, MODS_DEFAULT, c.mods) });
 }
 const dailyFolder = () => (uiCfg().dailyFolder || '').trim() || DAILY;
 const dailyTitle = () => (typeof uiCfg().dailyTitle === 'string' ? uiCfg().dailyTitle.trim() : 'Divers');
+const hLabel = hm => { const p = String(hm).split(':').map(Number); return p[1] ? `${p[0]}h${pad(p[1])}` : `${p[0]}h`; };
+const atTime = (day, hm) => { const p = String(hm).split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate(), p[0] || 0, p[1] || 0, 0, 0); };
+const ordreCmp = (x, y) => (+x.ordre || 1e9) - (+y.ordre || 1e9);
 const modOn = k => uiCfg().mods[k] !== false;
 const TAB_MOD = { pins: 'pins', home: 'home', daynotes: 'daynotes', journal: 'journal', long: 'long' };
 
@@ -28,8 +33,8 @@ function applyModules() {
   const rl = $('#rec-label');
   if (rl) rl.hidden = !modOn('recurring');
 }
-const SERVER_VERSION = 8;
-const APP_BUILD = 8; // numéro de cette version de l'app (affiché dans ⚙︎)
+const SERVER_VERSION = 10;
+const APP_BUILD = 11; // numéro de cette version de l'app (affiché dans ⚙︎)
 document.addEventListener('DOMContentLoaded', () => { const v = document.getElementById('brand-ver'); if (v) v.textContent = 'v' + APP_BUILD; }); // numéro attendu dans Code.gs (const VERSION)
 
 // ---------- stockage local (protégé : peut échouer en navigation privée) ----------
@@ -46,6 +51,7 @@ const state = {
   mails: [],
   serverVersion: null,
   serverMods: null,
+  calendarId: '',
   syncedAt: null,
   tab: store.get(KEY.tab, 'jour'),
   search: '',
@@ -170,7 +176,7 @@ function activeTasks(list) {
   return list
     .filter(it => it.status === 'En cours' && it.type === 'Task' && parseDt(it.echeance))
     .map(it => ({ it, dt: parseDt(it.echeance) }))
-    .sort((a, b) => a.dt - b.dt);
+    .sort((a, b) => (a.dt - b.dt) || ordreCmp(a.it, b.it));
 }
 
 // ---------- rendu ----------
@@ -185,7 +191,7 @@ function cardHtml(it, opts = {}) {
   const cls = ['card', opts.overdue ? 'overdue' : '', procra ? 'procra' : '', pending ? 'pending' : ''].join(' ');
   const img = state.images[it.id];
   return `
-  <article class="${cls}" style="--cat:${color}" data-id="${esc(it.id)}">
+  <article class="${cls}" style="--cat:${color}" data-id="${esc(it.id)}"${active && dt && !pending ? ` data-due="${esc(it.echeance)}"` : ''}>
     <div class="card-head">
       <span class="card-cat">${emoji} ${esc(it.gros_titre)}</span>
       ${n > 0 ? `<span class="card-relances">⚠️ ${n} report${n > 1 ? 's' : ''}</span>` : ''}
@@ -201,12 +207,23 @@ function cardHtml(it, opts = {}) {
       ${active ? activeButtons(it, dt) : '<button class="btn sm" data-act="restore">🔄 Restaurer</button>'}
       <span class="spacer"></span>
       ${it.has_image && !img ? '<button class="btn sm" data-act="img" title="Voir la photo">📷</button>' : ''}
+      ${modOn('agenda') && dt ? `<a class="btn sm" href="${esc(eventUrl(it))}" target="_blank" rel="noopener" title="Ouvrir dans l'agenda">📅</a>` : ''}
       ${modOn('pins') ? `<button class="btn sm" data-act="pin" title="${it.epingle ? 'Désépingler' : 'Épingler'}">${it.epingle ? '★' : '☆'}</button>` : ''}
       ${modOn('mail') ? '<button class="btn sm" data-act="mail" title="M\'envoyer par e-mail">✉️</button>' : ''}
       <button class="btn sm" data-act="edit" title="Modifier">✏️</button>
     </div>
   </article>`;
 }
+
+/** Lien vers l'événement dans Google Agenda (ou, à défaut, vers la journée concernée). */
+function eventUrl(it) {
+  if (state.calendarId && it.cal_event_id) {
+    const eid = btoa(`${String(it.cal_event_id).split('@')[0]} ${state.calendarId}`).replace(/=+$/, '');
+    return 'https://calendar.google.com/calendar/event?eid=' + encodeURIComponent(eid);
+  }
+  return dayUrl(parseDt(it.echeance) || new Date());
+}
+const dayUrl = d => `https://calendar.google.com/calendar/r/day/${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 
 function activeButtons(it, dt) {
   const done = '<button class="check" data-act="done">Fait</button>';
@@ -215,12 +232,15 @@ function activeButtons(it, dt) {
   if (dt) {
     const u = uiCfg();
     const dayOnly = it.google_type === DAY_TYPE;
+    const am = hLabel(u.am), noon = hLabel(u.noon);
     const B = {
-      h: ['rh', `+${u.hours}h`], eve: ['reve', `🌙 ${String(u.eve).replace(':', 'h')}`],
-      d1: ['r1', '⏩ Demain 08h'], j1: ['rj1', '+1 jour'], d7: ['r7', '+7j'], d30: ['r30', '+30j'],
+      h: `+${u.hours}h`, eve: `🌙 ${hLabel(u.eve)}`, t8: `Auj. ${am}`, t13: `Auj. ${noon}`,
+      d1: `⏩ Demain ${am}`, j1: '+1 jour', mon: `Lundi ${am}`, fri: `Ven. ${noon}`, d7: '+7j', d30: '+30j',
     };
-    const btns = u.pp.filter(k => B[k] && !(dayOnly && (k === 'h' || k === 'eve')))
-      .map(k => `<button class="btn sm" data-act="${B[k][0]}">${B[k][1]}</button>`).join('');
+    const NEEDS_HOUR = ['h', 'eve', 't8', 't13'];
+    const btns = ['h', 'eve', 't8', 't13', 'd1', 'j1', 'mon', 'fri', 'd7', 'd30']
+      .filter(k => u.pp.includes(k) && !(dayOnly && NEEDS_HOUR.includes(k)))
+      .map(k => `<button class="btn sm" data-act="pp:${k}">${B[k]}</button>`).join('');
     return done + btns + '<button class="btn sm" data-act="tolist" title="Enlever la date : passe en liste long terme">📋 Long terme</button>';
   }
   if (it.liste === 'jour') return done + plan + long + '<button class="btn sm" data-act="keep">📝 Garder</button><button class="btn sm" data-act="del" title="Supprimer">🗑️</button>';
@@ -253,6 +273,7 @@ function groupByDay(rows) {
 }
 
 function render() {
+  if (reorderSt) { renderDeferred = true; return; }   // pas de rafraîchissement pendant un glisser-déposer
   setTimeout(autoLoadImages, 0);
   applyModules();
   $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
@@ -276,7 +297,7 @@ function render() {
     case 'home': html = renderHome(overdue, todays); break;
     case 'pins': {
       const pins = list.filter(it => it.status === 'En cours' && it.epingle === '1');
-      const dated = pins.filter(it => it.type === 'Task' && parseDt(it.echeance)).sort((x, y) => parseDt(x.echeance) - parseDt(y.echeance));
+      const dated = pins.filter(it => it.type === 'Task' && parseDt(it.echeance)).sort((x, y) => (parseDt(x.echeance) - parseDt(y.echeance)) || ordreCmp(x, y));
       const rest = pins.filter(it => !dated.includes(it));
       if (dated.length) html += `<h2 class="section-title">⭐ Avec échéance · ${dated.length}</h2>` + cards(dated);
       if (rest.length) html += `<h2 class="section-title">⭐ Sans date · ${rest.length}</h2>` + byFolderHtml(rest);
@@ -344,7 +365,102 @@ function render() {
   }
   if (!state.items.length && state.loading) html = empty('⏳', 'Chargement…');
   $('#main').innerHTML = html;
+  markGroups();
+  const ag = $('#btn-agenda');
+  ag.hidden = !modOn('agenda');
+  ag.href = dayUrl(new Date());
   renderSync();
+}
+
+// ---------- réordonner par appui long : seulement les tâches de MÊME échéance ----------
+function peersOf(card) {
+  return Array.from(card.parentElement.children).filter(c => c.classList.contains('card') && c.dataset.due === card.dataset.due);
+}
+
+function markGroups() {
+  $$('#main .cards').forEach(box => {
+    const by = {};
+    Array.from(box.children).forEach(c => {
+      if (c.classList.contains('card') && c.dataset.due) (by[c.dataset.due] = by[c.dataset.due] || []).push(c);
+    });
+    Object.keys(by).forEach(k => { if (by[k].length > 1 && modOn('reorder')) by[k].forEach(c => { c.dataset.grp = '1'; }); });
+  });
+}
+
+function applyReorder(ids) {
+  if (ids.some(id => String(id).startsWith('tmp-'))) { toast('⏳ Patiente : synchronisation en cours'); return; }
+  ids.forEach((id, k) => {
+    const it = state.items.find(x => String(x.id) === String(id));
+    if (it) it.ordre = String(k + 1);
+  });
+  queueWrite('reorder', { ids });
+  saveCache();
+  render();
+  toast(savedMsg('↕️ Ordre enregistré'));
+}
+
+let reorderSt = null;
+let renderDeferred = false;
+
+function bindReorder() {
+  const main = $('#main');
+  const reset = () => {
+    if (!reorderSt) return;
+    clearTimeout(reorderSt.timer);
+    reorderSt.card.classList.remove('lift');
+    reorderSt.card.style.transform = '';
+    $$('.grp-on, .drop-before, .drop-after', main).forEach(c => c.classList.remove('grp-on', 'drop-before', 'drop-after'));
+    reorderSt = null;
+    if (renderDeferred) { renderDeferred = false; render(); }   // les rafraîchissements attendent la fin du geste
+  };
+  main.addEventListener('pointerdown', ev => {
+    if (!modOn('reorder') || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+    if (ev.target.closest('button, a, input, textarea, select')) return;
+    const card = ev.target.closest('.card[data-grp]');
+    if (!card) return;
+    reset();
+    reorderSt = { card, pid: ev.pointerId, x: ev.clientX, y: ev.clientY, active: false, over: null, after: false };
+    reorderSt.timer = setTimeout(() => {
+      if (!reorderSt) return;
+      reorderSt.active = true;
+      card.classList.add('lift');
+      peersOf(card).forEach(c => c.classList.add('grp-on'));
+      try { card.setPointerCapture(reorderSt.pid); } catch (e) { /* pas grave */ }
+      if (navigator.vibrate) navigator.vibrate(25);
+    }, 450);
+  });
+  main.addEventListener('pointermove', ev => {
+    if (!reorderSt) return;
+    const dx = ev.clientX - reorderSt.x, dy = ev.clientY - reorderSt.y;
+    if (!reorderSt.active) { if (Math.abs(dx) > 10 || Math.abs(dy) > 10) reset(); return; }
+    ev.preventDefault();
+    reorderSt.card.style.transform = `translateY(${dy}px) scale(1.02)`;
+    $$('.drop-before, .drop-after', main).forEach(c => c.classList.remove('drop-before', 'drop-after'));
+    reorderSt.over = null;
+    peersOf(reorderSt.card).filter(c => c !== reorderSt.card).some(p => {
+      const r = p.getBoundingClientRect();
+      if (ev.clientY < r.top || ev.clientY > r.bottom) return false;
+      reorderSt.over = p;
+      reorderSt.after = ev.clientY > r.top + r.height / 2;
+      p.classList.add(reorderSt.after ? 'drop-after' : 'drop-before');
+      return true;
+    });
+  });
+  main.addEventListener('pointerup', () => {
+    if (!reorderSt) return;
+    const s = reorderSt;
+    if (s.active && s.over) {
+      const order = peersOf(s.card).filter(c => c !== s.card);
+      order.splice(order.indexOf(s.over) + (s.after ? 1 : 0), 0, s.card);
+      reset();
+      applyReorder(order.map(c => c.dataset.id));
+      return;
+    }
+    reset();
+  });
+  main.addEventListener('pointercancel', reset);
+  main.addEventListener('contextmenu', ev => { if (reorderSt && reorderSt.active) ev.preventDefault(); });
+  main.addEventListener('touchmove', ev => { if (reorderSt && reorderSt.active) ev.preventDefault(); }, { passive: false });
 }
 
 function byFolderHtml(items) {
@@ -422,7 +538,7 @@ function renderSync() {
 
 // ---------- synchronisation ----------
 function saveCache() {
-  store.set(KEY.cache, { items: state.items, journal: state.journal, mails: state.mails, syncedAt: state.syncedAt });
+  store.set(KEY.cache, { items: state.items, journal: state.journal, mails: state.mails, calendarId: state.calendarId, syncedAt: state.syncedAt });
   scheduleNotifSync();
 }
 
@@ -555,6 +671,7 @@ async function refresh(silent) {
     state.items = res.items;
     state.serverVersion = res.version || 0;
     if (res.modules) state.serverMods = res.modules;
+    if (res.calendar) state.calendarId = res.calendar;
     if (res.journal) state.journal = res.journal;
     if (res.mails) state.mails = res.mails;
     state.syncedAt = Date.now();
@@ -658,22 +775,44 @@ function postpone(id, kind) {
   if (!it) return;
   const u = uiCfg();
   const now = new Date();
+  const today = startOfDay(now);
+  const soon = new Date(now.getTime() + 300000);
   const hm = d => `${pad(d.getHours())}h${pad(d.getMinutes())}`;
-  let d;
-  if (kind === 'h') {
-    d = new Date(Math.ceil((now.getTime() + u.hours * 3600000) / 300000) * 300000);
-    rescheduleTo(id, d, `à ${hm(d)} (+${u.hours}h)`);
-  } else if (kind === 'eve') {
-    const [h, m] = String(u.eve).split(':').map(Number);
-    d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h || 0, m || 0);
-    if (d <= new Date(now.getTime() + 300000)) d = addDays(d, 1);
-    rescheduleTo(id, d, `à ${hm(d)}`);
-  } else {
-    const cur = parseDt(it.echeance) || now;
-    d = addDays(startOfDay(now), 1);
-    d.setHours(cur.getHours(), cur.getMinutes(), 0, 0);
-    rescheduleTo(id, d, `à demain ${hm(d)}`);
+  let d, label;
+  switch (kind) {
+    case 'h':
+      d = new Date(Math.ceil((now.getTime() + u.hours * 3600000) / 300000) * 300000);
+      label = `à ${hm(d)} (+${u.hours}h)`;
+      break;
+    case 'eve':
+      d = atTime(today, u.eve);
+      if (d <= soon) d = addDays(d, 1);
+      label = `à ${hm(d)}`;
+      break;
+    case 't8': d = atTime(today, u.am); label = `à aujourd'hui ${hLabel(u.am)}`; break;
+    case 't13': d = atTime(today, u.noon); label = `à aujourd'hui ${hLabel(u.noon)}`; break;
+    case 'd1': d = atTime(addDays(today, 1), u.am); label = `à demain ${hLabel(u.am)}`; break;
+    case 'j1': {
+      const cur = parseDt(it.echeance) || now;
+      d = addDays(today, 1);
+      d.setHours(cur.getHours(), cur.getMinutes(), 0, 0);
+      label = `à demain ${hm(d)}`;
+      break;
+    }
+    case 'mon':
+      d = atTime(addDays(today, ((1 - today.getDay() + 7) % 7) || 7), u.am);
+      label = `à lundi ${hLabel(u.am)}`;
+      break;
+    case 'fri':
+      d = atTime(addDays(today, (5 - today.getDay() + 7) % 7), u.noon);
+      if (d <= soon) d = addDays(d, 7);
+      label = `à vendredi ${hLabel(u.noon)}`;
+      break;
+    case 'd7': d = atTime(addDays(today, 7), u.am); label = 'de 7 jours'; break;
+    case 'd30': d = atTime(addDays(today, 30), u.am); label = 'de 30 jours'; break;
+    default: return;
   }
+  rescheduleTo(id, d, label);
 }
 
 function reschedule(id, days) {
@@ -916,12 +1055,14 @@ function showApp() {
     state.items = cache.items;
     state.journal = cache.journal || [];
     state.mails = cache.mails || [];
+    state.calendarId = cache.calendarId || '';
     state.syncedAt = cache.syncedAt;
   }
   // une opération interrompue en plein envoi sera simplement renvoyée (le serveur ignore les doublons)
   OUTBOX.set(OUTBOX.get().map(o => Object.assign(o, { sending: false })));
   render();
   refresh();
+  if (pendingShared) { const s = pendingShared; pendingShared = null; handleShared(s); }
 }
 
 function showLogin(msg) {
@@ -973,7 +1114,7 @@ async function onLogin(ev) {
 
 
 // ---------- notifications de l'app (APK Android : notifications locales, sans serveur) ----------
-const NOTIF_DEFAULT = { review: { on: false, days: 7, next: '' }, tasks: { on: false }, clean: { on: false, at: '20:00' }, journal: { on: false, at: '21:00' }, morning: { on: false, at: '07:30' } };
+const NOTIF_DEFAULT = { review: { on: false, days: 7, next: '' }, tasks: { on: false }, clean: { on: false, at: '20:00' }, journal: { on: false, at: '21:00' }, morning: { on: false, at: '07:30' }, opts: { persist: true, stop: true, snooze: 30 } };
 function notifCfg() {
   const c = store.get(KEY.notif, {});
   return {
@@ -982,6 +1123,7 @@ function notifCfg() {
     clean: Object.assign({}, NOTIF_DEFAULT.clean, c.clean),
     journal: Object.assign({}, NOTIF_DEFAULT.journal, c.journal),
     morning: Object.assign({}, NOTIF_DEFAULT.morning, c.morning),
+    opts: Object.assign({}, NOTIF_DEFAULT.opts, c.opts),
   };
 }
 const localInput = d => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -1007,6 +1149,16 @@ function scheduleNotifSync() {
   notifTimer = setTimeout(syncNotifications, 2500);
 }
 
+/** Boutons des notifications : « Plus tard » (re-sonne dans N minutes) et « Ouvrir ». */
+function notifActionTypes() {
+  const snooze = { id: 'snooze', title: `Plus tard (${notifCfg().opts.snooze} min)` };
+  return [
+    { id: 'yn-journal', actions: [snooze, { id: 'open', title: 'Ouvrir le journal' }] },
+    { id: 'yn-morning', actions: [snooze, { id: 'open', title: 'Ouvrir le check-up' }] },
+    { id: 'yn-clean', actions: [snooze, { id: 'open', title: 'Faire le ménage' }] },
+  ];
+}
+
 /** Annule puis re-planifie toutes les notifications à partir des données actuelles. */
 async function syncNotifications() {
   const ln = LN();
@@ -1014,13 +1166,16 @@ async function syncNotifications() {
   const cfg = notifCfg();
   try {
     const pending = await ln.getPending();
-    if (pending.notifications && pending.notifications.length) {
-      await ln.cancel({ notifications: pending.notifications.map(n => ({ id: n.id })) });
-    }
+    // les reports « Plus tard » (ids 3000-3099) ne sont pas annulés par la re-planification
+    const old = (pending.notifications || []).filter(n => !(n.id >= 3000 && n.id < 3100));
+    if (old.length) await ln.cancel({ notifications: old.map(n => ({ id: n.id })) });
     if (!cfg.review.on && !cfg.tasks.on && !cfg.clean.on && !cfg.journal.on && !cfg.morning.on) return;
     if (!(await notifPermission(false))) return;
     const now = new Date();
     const out = [];
+    try { await ln.registerActionTypes({ types: notifActionTypes() }); } catch (e) { /* boutons indisponibles : tant pis */ }
+    // canal « importance haute » : la notification s'affiche en bannière et reste dans le volet
+    try { await ln.createChannel({ id: 'yn-journal', name: 'Journal, check-up et ménage', description: 'Rappels du matin et du soir', importance: 4, visibility: 1, vibration: true }); } catch (e) { /* canal déjà créé */ }
 
     if (cfg.review.on && cfg.review.next) {
       const n = Math.max(1, cfg.review.days | 0);
@@ -1046,28 +1201,31 @@ async function syncNotifications() {
         out.push({
           id: 2000, title: '🧹 Ménage des notes du jour',
           body: `${dn.length} note${dn.length > 1 ? 's' : ''} à trier : ${dn.slice(0, 3).map(it => noteLabel(it)).join(', ')}${dn.length > 3 ? '…' : ''}`,
-          schedule: { on: { hour: hh || 0, minute: mm || 0 }, allowWhileIdle: true }, extra: { tab: 'daynotes' },
+          schedule: { on: { hour: hh || 0, minute: mm || 0 }, allowWhileIdle: true }, extra: { tab: 'daynotes', kind: 'clean' }, actionTypeId: 'yn-clean', channelId: 'yn-journal', ongoing: cfg.opts.persist, autoCancel: true,
         });
+      } else {
+        cancelSnoozed('clean');
+        clearDelivered(2000, 2000, 'clean');
       }
     }
 
     if (cfg.morning.on && modOn('journal')) {
       const [mh, mm] = (cfg.morning.at || '07:30').split(':').map(Number);
-      const doneToday = mDone(jEntry(ymd(now)));
+      const doneToday = cfg.opts.stop && morningComplete(jEntry(ymd(now)));
       for (let k = 0; k < 14; k++) {
         const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + k, mh || 0, mm || 0);
         if (at <= now || (k === 0 && doneToday)) continue;
-        out.push({ id: 2200 + k, title: '☀️ Bonjour !', body: "À quelle heure t'es-tu réveillé ? Mauvais rêve ou panique cette nuit ?", schedule: { at, allowWhileIdle: true }, extra: { tab: 'journal', morning: true } });
+        out.push({ id: 2200 + k, title: '☀️ Bonjour !', body: "À quelle heure t'es-tu réveillé ? Mauvais rêve ou panique cette nuit ?", schedule: { at, allowWhileIdle: true }, extra: { tab: 'journal', morning: true, kind: 'morning' }, actionTypeId: 'yn-morning', channelId: 'yn-journal', ongoing: cfg.opts.persist, autoCancel: true });
       }
     }
 
     if (cfg.journal.on && modOn('journal')) {
       const [jh, jm] = (cfg.journal.at || '21:00').split(':').map(Number);
-      const todayDone = jDone(jEntry(ymd(now)));
+      const todayDone = cfg.opts.stop && eveningComplete(jEntry(ymd(now)));
       for (let k = 0; k < 14; k++) {
         const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + k, jh || 0, jm || 0);
         if (at <= now || (k === 0 && todayDone)) continue;
-        out.push({ id: 2100 + k, title: '🌙 Ta journée', body: "Comment s'est passée ta journée ? 😄 🙂 😐 😕 😣", schedule: { at, allowWhileIdle: true }, extra: { tab: 'journal' } });
+        out.push({ id: 2100 + k, title: '🌙 Ta journée', body: "Comment s'est passée ta journée ? 😄 🙂 😐 😕 😣", schedule: { at, allowWhileIdle: true }, extra: { tab: 'journal', kind: 'journal' }, actionTypeId: 'yn-journal', channelId: 'yn-journal', ongoing: cfg.opts.persist, autoCancel: true });
       }
     }
 
@@ -1087,7 +1245,7 @@ async function syncNotifications() {
 function initNotifUi() {
   const native = !!LN();
   const cfg = notifCfg();
-  ['#nt-review', '#nt-days', '#nt-next', '#nt-clean', '#nt-morning', '#nt-journal', '#nt-tasks', '#btn-nt-test'].forEach(s => { $(s).disabled = !native; });
+  ['#nt-review', '#nt-days', '#nt-next', '#nt-clean', '#nt-morning', '#nt-journal', '#nt-persist', '#nt-stop', '#nt-snooze', '#nt-tasks', '#btn-nt-test'].forEach(s => { $(s).disabled = !native; });
   $('#nt-info').textContent = native
     ? 'Notifications locales : elles marchent même sans connexion, app fermée.'
     : "Les notifications sont disponibles dans l'app Android (APK). L'heure du ménage règle quand la bulle apparaît sur l'onglet.";
@@ -1096,6 +1254,9 @@ function initNotifUi() {
   $('#nt-tasks').checked = cfg.tasks.on;
   $('#nt-clean').checked = cfg.clean.on;
   $('#nt-clean-at').value = cfg.clean.at || '20:00';
+  $('#nt-persist').checked = cfg.opts.persist;
+  $('#nt-stop').checked = cfg.opts.stop;
+  $('#nt-snooze').value = String(cfg.opts.snooze);
   $('#nt-morning').checked = cfg.morning.on;
   $('#nt-morning-at').value = cfg.morning.at || '07:30';
   $('#nt-journal').checked = cfg.journal.on;
@@ -1112,6 +1273,7 @@ async function saveNotifUi() {
     clean: { on: $('#nt-clean').checked, at: $('#nt-clean-at').value || '20:00' },
     journal: { on: $('#nt-journal').checked, at: $('#nt-journal-at').value || '21:00' },
     morning: { on: $('#nt-morning').checked, at: $('#nt-morning-at').value || '07:30' },
+    opts: { persist: $('#nt-persist').checked, stop: $('#nt-stop').checked, snooze: parseInt($('#nt-snooze').value, 10) || 30 },
   };
   if ((cfg.review.on || cfg.tasks.on || cfg.clean.on || cfg.journal.on || cfg.morning.on) && LN() && !(await notifPermission(true))) {
     cfg.review.on = false; cfg.tasks.on = false; cfg.clean.on = false; cfg.journal.on = false; cfg.morning.on = false;
@@ -1137,19 +1299,56 @@ async function testNotif() {
 }
 
 function bindNotifs() {
-  ['#nt-review', '#nt-days', '#nt-next', '#nt-tasks', '#nt-clean', '#nt-clean-at', '#nt-journal', '#nt-journal-at', '#nt-morning', '#nt-morning-at'].forEach(s => $(s).addEventListener('change', saveNotifUi));
+  ['#nt-review', '#nt-days', '#nt-next', '#nt-tasks', '#nt-clean', '#nt-clean-at', '#nt-journal', '#nt-journal-at', '#nt-morning', '#nt-morning-at', '#nt-persist', '#nt-stop', '#nt-snooze'].forEach(s => $(s).addEventListener('change', saveNotifUi));
   $('#btn-nt-test').addEventListener('click', testNotif);
   const ln = LN();
   if (ln) {
-    // toucher une notification ouvre l'onglet concerné
-    ln.addListener('localNotificationActionPerformed', ev => {
-      const tab = ev && ev.notification && ev.notification.extra && ev.notification.extra.tab;
-      if (tab && state.cfg) {
-        state.tab = tab; store.set(KEY.tab, tab); render();
-        if (ev.notification.extra.morning) openMorning();
-      }
-    });
+    // toucher une notification (ou un de ses boutons) : on ouvre ce qu'il faut
+    ln.addListener('localNotificationActionPerformed', handleNotifAction);
   }
+}
+
+function openNotifTarget(extra, actionId) {
+  if (extra.tab) switchTab(extra.tab);
+  if (extra.kind === 'morning') openMorning();
+  else if (actionId === 'open' && extra.kind === 'journal') openJournal();
+}
+
+function handleNotifAction(ev) {
+  const n = ev && ev.notification;
+  if (!n || !state.cfg) return;
+  if (ev.actionId === 'snooze') { snoozeNotif(n); return; }
+  openNotifTarget(n.extra || {}, ev.actionId);
+}
+
+/** « Plus tard » : la notification re-sonne dans N minutes, puis l'app repart en arrière-plan. */
+async function snoozeNotif(n) {
+  const ln = LN();
+  if (!ln) return;
+  const cfg = notifCfg();
+  const extra = n.extra || {};
+  const mins = Math.max(1, parseInt(cfg.opts.snooze, 10) || 30);
+  try {
+    await ln.schedule({ notifications: [{
+      id: 3000 + (Math.floor(Date.now() / 60000) % 90), title: n.title, body: n.body,
+      schedule: { at: new Date(Date.now() + mins * 60000), allowWhileIdle: true },
+      extra: Object.assign({}, extra), channelId: 'yn-journal', ongoing: cfg.opts.persist, autoCancel: true,
+      actionTypeId: n.actionTypeId || 'yn-' + (extra.kind || 'journal'),
+    }] });
+    await ln.removeDeliveredNotifications({ notifications: [{ id: n.id }] });
+  } catch (e) { /* tant pis */ }
+  const App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (App && App.minimizeApp) App.minimizeApp();   // retour immédiat à ce que tu faisais
+}
+
+async function cancelSnoozed(kind) {
+  const ln = LN();
+  if (!ln) return;
+  try {
+    const p = await ln.getPending();
+    const ids = (p.notifications || []).filter(n => n.id >= 3000 && n.id < 3100 && (!kind || (n.extra && n.extra.kind === kind))).map(n => ({ id: n.id }));
+    if (ids.length) await ln.cancel({ notifications: ids });
+  } catch (e) { /* pas grave */ }
 }
 
 // ---------- journal du soir ----------
@@ -1166,6 +1365,10 @@ const SKEYS = Object.keys(SCALES);
 const heatColor = (k, v) => (SCALES[k].inv ? HEAT[5 - v] : HEAT[v - 1]);
 const HEAT = ['#d9534f', '#e8963c', '#e6c84a', '#9cc55a', '#4caf6f'];
 const JTIMES = ['coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'eveil'];
+/** Journée du soir terminée : les 6 critères sont renseignés. */
+const eveningComplete = e => !!e && SKEYS.every(k => e[k]);
+/** Check-up du matin terminé : heure de réveil, réveil (ou « pas de réveil »), mauvais rêve, panique. */
+const morningComplete = e => !!e && !!e.eveil && (!!e.reveil || e.sans_reveil === '1') && !!e.cauchemar && !!e.panique;
 const mDone = e => !!(e && (e.eveil || e.cauchemar || e.panique));
 function setRadio(f, name, v) { $$(`input[name=${name}]`, f).forEach(r => { r.checked = r.value === String(v); }); }
 const nowHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -1186,17 +1389,25 @@ function gap(from, to) {
 }
 const fmtGap = d => (d === null ? '' : d === 0 ? 'pile à l\'heure' : (d > 0 ? '+' : '−') + (Math.abs(d) >= 60 ? `${Math.floor(Math.abs(d) / 60)}h${pad(Math.abs(d) % 60)}` : `${Math.abs(d)} min`));
 const fmtDur = d => (d === null || d < 0 ? '' : `${Math.floor(d / 60)}h${pad(d % 60)}`);
+const vacFilter = () => uiCfg().vacFilter || 'all';
+const matchVac = e => vacFilter() === 'all' || (vacFilter() === 'vac' ? e.vacances === '1' : e.vacances !== '1');
+const VAC_LABEL = { all: 'tous les jours', work: 'hors vacances', vac: 'vacances seulement' };
+function setVacFilter(v) {
+  store.set(KEY.ui, Object.assign({}, store.get(KEY.ui, {}), { vacFilter: v }));
+  render();
+}
+
 const jDone = e => e && (SKEYS.some(k => e[k]) || e.commentaire);
 
 function journalDue() {
-  if (jDone(jEntry(ymd(new Date())))) return false;
+  if (eveningComplete(jEntry(ymd(new Date())))) return false;
   const [hh, mm] = (notifCfg().journal.at || '21:00').split(':').map(Number);
   const now = new Date();
   return now >= new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 0, mm || 0);
 }
 
 function morningDue() {
-  if (mDone(jEntry(ymd(new Date())))) return false;
+  if (morningComplete(jEntry(ymd(new Date())))) return false;
   const [hh, mm] = (notifCfg().morning.at || '07:30').split(':').map(Number);
   const now = new Date();
   return now >= new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 0, mm || 0) && now.getHours() < 14;
@@ -1213,8 +1424,8 @@ function renderHome(overdue, todays) {
   if (modOn('daynotes')) html += tile('daynotes', dn.length, 'notes à trier', cleanupDue(dn));
   if (modOn('long')) html += tile('long', lt.length, 'long terme', false);
   if (modOn('journal')) {
-    html += tile('journal', mDone(te) ? '✅' : '☀️', mDone(te) ? 'check-up fait' : 'check-up du matin', morningDue());
-    html += tile('journal', jDone(te) ? '✅' : '🌙', jDone(te) ? 'journal rempli' : 'journal du soir', journalDue());
+    html += tile('journal', morningComplete(te) ? '✅' : '☀️', morningComplete(te) ? 'check-up fait' : mDone(te) ? 'check-up à finir' : 'check-up du matin', morningDue());
+    html += tile('journal', eveningComplete(te) ? '✅' : '🌙', eveningComplete(te) ? 'journal rempli' : jDone(te) ? 'journal à finir' : 'journal du soir', journalDue());
   }
   html += '</div>';
   if (overdue.length) html += `<h2 class="section-title danger">En retard · ${overdue.length}</h2>` + cards(overdue, { overdue: true });
@@ -1226,7 +1437,7 @@ function renderHome(overdue, todays) {
 // ---------- tendances du journal ----------
 const mean = arr => (arr.length ? arr.reduce((x, y) => x + y, 0) / arr.length : null);
 function insightsHtml() {
-  const E = state.journal.filter(e => e.date);
+  const E = state.journal.filter(e => e.date && matchVac(e));
   if (E.length < 7) return `<div class="jstats"><b>🔎 Tendances</b><span class="muted small">Il faut au moins 7 jours dans le journal (tu en as ${E.length}).</span></div>`;
   const out = [];
   const vals = (A, k) => A.map(e => +e[k]).filter(Boolean);
@@ -1235,6 +1446,12 @@ function insightsHtml() {
     if (A.length < 3 || B.length < 3 || a1 === null || b1 === null || Math.abs(a1 - b1) < 0.4) return;
     out.push(`${icon} ${SCALES[key].label} : <b>${a1.toFixed(1)}</b> ${nA} (${A.length} j) contre <b>${b1.toFixed(1)}</b> ${nB} (${B.length} j)`);
   };
+  if (vacFilter() === 'all') {
+    const V = E.filter(e => e.vacances === '1'), W = E.filter(e => e.vacances !== '1');
+    SKEYS.forEach(k => cmp('🏖️', V, W, k, 'en vacances', 'hors vacances'));
+  }
+  const noAl = E.filter(e => e.sans_reveil === '1'), withAl = E.filter(e => e.sans_reveil !== '1' && e.reveil);
+  ['lever', 'fatigue', 'humeur'].forEach(k => cmp('⏰', noAl, withAl, k, 'sans réveil', 'avec réveil'));
   const sleep = e => gap(e.coucher_reel, e.eveil || e.reveil);
   const long7 = E.filter(e => sleep(e) !== null && sleep(e) >= 420), short7 = E.filter(e => sleep(e) !== null && sleep(e) < 420);
   ['fatigue', 'humeur'].forEach(k => cmp('😴', long7, short7, k, 'après ≥ 7h de nuit', 'après une nuit plus courte'));
@@ -1264,19 +1481,20 @@ function renderJournal() {
   const today = ymd(new Date());
   const te = jEntry(today);
   let html = morningDue() ? '<div class="banner alert">☀️ <b>Check-up du matin</b> : heure de réveil, mauvais rêve, panique ? <button class="btn primary sm" data-mopen="1">Répondre</button></div>' : '';
-  if (jDone(te)) {
+  if (eveningComplete(te)) {
     html += `<div class="banner">🌙 Aujourd'hui : <b>${emo('humeur', te.humeur)} ${emo('fatigue', te.fatigue)} ${emo('lever', te.lever)}</b> · <button class="link" data-jopen="${today}">Modifier</button></div>`;
   } else {
-    html += `<div class="banner ${journalDue() ? 'alert' : ''}">🌙 <b>${journalDue() ? 'C\'est l\'heure du bilan' : 'Bilan de la journée'}</b> : comment s'est passé ta journée ? <button class="btn primary sm" data-jopen="${today}">Remplir</button></div>`;
+    html += `<div class="banner ${journalDue() ? 'alert' : ''}">🌙 <b>${jDone(te) ? 'Journée commencée' : journalDue() ? 'C\'est l\'heure du bilan' : 'Bilan de la journée'}</b> : ${jDone(te) ? 'il reste des critères à renseigner.' : 'comment s\'est passé ta journée ?'} <button class="btn primary sm" data-jopen="${today}">${jDone(te) ? 'Compléter' : 'Remplir'}</button></div>`;
   }
   // 30 derniers jours : une pastille par jour
   const days = [];
   for (let k = 29; k >= 0; k--) days.push(ymd(addDays(startOfDay(new Date()), -k)));
   const strip = key => `<div class="heat">${days.map(d => {
     const v = +((jEntry(d) || {})[key]) || 0;
-    return `<i style="${v ? 'background:' + heatColor(key, v) : ''}" title="${d}${v ? ' : ' + SCALES[key].txt[v - 1] : ''}"></i>`;
+    const isVac = (jEntry(d) || {}).vacances === '1';
+    return `<i class="${isVac ? 'vac' : ''}" style="${v ? 'background:' + heatColor(key, v) : ''}" title="${d}${isVac ? ' 🏖️' : ''}${v ? ' : ' + SCALES[key].txt[v - 1] : ''}"></i>`;
   }).join('')}</div>`;
-  const last7 = days.slice(-7).map(jEntry).filter(Boolean);
+  const last7 = state.journal.filter(e => e.date && matchVac(e)).slice(0, 7);
   const avg = key => { const v = last7.map(e => +e[key]).filter(Boolean); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : 0; };
   const avgGap = (k1, k2) => { const v = last7.map(e => gap(e[k1], e[k2])).filter(x => x !== null); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length) : null; };
   const stat = (key, label) => `<div class="jstat"><span>${label}</span>${strip(key)}<b>${avg(key) ? emo(key, Math.round(avg(key))) + ' ' + avg(key).toFixed(1) : '–'}</b></div>`;
@@ -1285,9 +1503,11 @@ function renderJournal() {
   const l30 = days.map(jEntry).filter(Boolean);
   const nm = l30.filter(e => e.cauchemar === '1').length, nmKnown = l30.filter(e => e.cauchemar).length;
   const np = l30.filter(e => e.panique === '1').length, npKnown = l30.filter(e => e.panique).length;
+  const vf = vacFilter();
+  html += `<div class="vacbar"><button class="btn sm" data-vac="1">🏖️ Vacances…</button><span class="seg-mini" title="Jours pris en compte dans les moyennes et tendances">${Object.keys(VAC_LABEL).map(k => `<button class="${vf === k ? 'on' : ''}" data-vfilter="${k}">${k === 'all' ? 'Tous' : k === 'work' ? 'Hors vacances' : 'Vacances'}</button>`).join('')}</span></div>`;
   html += `<div class="jstats">
     ${SKEYS.map(k => stat(k, SCALES[k].label)).join('')}
-    <div class="muted small">30 derniers jours · moyennes sur 7 jours${out !== null ? ` · sortie du lit : ${fmtGap(out)} après le réveil` : ''}${late !== null ? ` · endormissement : ${fmtGap(late)} vs prévu` : ''}${nmKnown ? ` · 😱 mauvais rêves : ${nm}/${nmKnown}` : ''}${npKnown ? ` · 😨 paniques : ${np}/${npKnown}` : ''}</div>
+    <div class="muted small">30 derniers jours · moyennes sur les 7 dernières journées (${VAC_LABEL[vf]})${out !== null ? ` · sortie du lit : ${fmtGap(out)} après le réveil` : ''}${late !== null ? ` · endormissement : ${fmtGap(late)} vs prévu` : ''}${nmKnown ? ` · 😱 mauvais rêves : ${nm}/${nmKnown}` : ''}${npKnown ? ` · 😨 paniques : ${np}/${npKnown}` : ''}</div>
   </div>`;
   if (modOn('insights')) html += insightsHtml();
   const rows = state.journal.filter(e => e.date).slice(0, 60);
@@ -1296,11 +1516,13 @@ function renderJournal() {
     const d = parseDt(e.date);
     const asleep = e.coucher_reel ? `😴 endormi ${e.coucher_reel}${e.coucher_prevu ? ` (prévu ${e.coucher_prevu}${gap(e.coucher_prevu, e.coucher_reel) ? ', ' + fmtGap(gap(e.coucher_prevu, e.coucher_reel)) : ''})` : ''}` : (e.coucher_prevu ? `🛏️ prévu ${e.coucher_prevu}` : '');
     const sleep = fmtDur(gap(e.coucher_reel, e.eveil || e.reveil));
-    const wake = e.reveil || e.sortie_lit ? `⏰ ${e.reveil || '?'} → 🚶 ${e.sortie_lit || '?'}${gap(e.reveil, e.sortie_lit) !== null ? ' (' + fmtGap(gap(e.reveil, e.sortie_lit)) + ')' : ''}` : '';
+    const noAlarm = e.sans_reveil === '1';
+    const wakeGap = noAlarm ? gap(e.eveil, e.sortie_lit) : gap(e.reveil, e.sortie_lit);
+    const wake = noAlarm || e.reveil || e.sortie_lit ? `⏰ ${noAlarm ? 'pas de réveil' : (e.reveil || '?')} → 🚶 ${e.sortie_lit || '?'}${wakeGap !== null ? ' (' + fmtGap(wakeGap) + ')' : ''}` : '';
     const flags = [e.cauchemar === '1' && '😱 mauvais rêve', e.panique === '1' && '😨 panique'].filter(Boolean).join(' · ');
     const meta = [asleep, sleep && `⏱️ ${sleep}`, e.eveil && `👀 réveillé ${e.eveil}`, wake, flags].filter(Boolean).join(' · ');
     return `<article class="card jrow" data-jopen="${esc(e.date)}">
-      <div class="jhead"><b>${esc(dayLabel(d))}</b><span class="jemo" title="Humeur · énergie · lever">${emo('humeur', e.humeur)} ${emo('fatigue', e.fatigue)} ${emo('lever', e.lever)}</span></div>
+      <div class="jhead"><b>${esc(dayLabel(d))}${e.vacances === '1' ? ' 🏖️' : ''}</b><span class="jemo" title="Humeur · énergie · lever">${emo('humeur', e.humeur)} ${emo('fatigue', e.fatigue)} ${emo('lever', e.lever)}</span></div>
       <div class="small muted" title="Stress · rythme · travail">😰 ${emo('stress', e.stress)} · 🏃 ${emo('precipitation', e.precipitation)} · 💼 ${emo('travail', e.travail)}</div>
       ${meta ? `<div class="muted small">${esc(meta)}</div>` : ''}
       ${e.commentaire ? `<p>${esc(e.commentaire)}</p>` : ''}
@@ -1323,6 +1545,9 @@ function loadJournalForm(date) {
   const prev = state.journal.find(x => x.date !== date && (x.coucher_prevu || x.reveil)) || {};
   JTIMES.forEach(k => { f[k].value = e ? (e[k] || '') : (k === 'coucher_prevu' || k === 'reveil' ? prev[k] || '' : ''); });
   f.commentaire.value = e ? e.commentaire || '' : '';
+  f.vacances.checked = !!e && e.vacances === '1';
+  f.sans_reveil.checked = !!e && e.sans_reveil === '1';
+  f.reveil.disabled = f.sans_reveil.checked;
   setRadio(f, 'cauchemar', e ? e.cauchemar || '' : '');
   setRadio(f, 'panique', e ? e.panique || '' : '');
   SKEYS.forEach(k => { jv[k] = e ? +e[k] || 0 : 0; });
@@ -1336,6 +1561,18 @@ function openJournal(date) {
 }
 
 /** Enregistre (ou complète) la journée : un envoi partiel ne touche que les champs envoyés. */
+async function clearDelivered(from, to, kind) {
+  const ln = LN();
+  if (!ln) return;
+  try {
+    const r = await ln.getDeliveredNotifications();
+    const ids = (r.notifications || [])
+      .filter(n => (n.id >= from && n.id <= to) || (kind && n.id >= 3000 && n.id < 3100 && n.extra && n.extra.kind === kind))
+      .map(n => ({ id: n.id }));
+    if (ids.length) await ln.removeDeliveredNotifications({ notifications: ids });
+  } catch (e) { /* pas grave */ }
+}
+
 function saveJournalEntry(entry, msg) {
   const i = state.journal.findIndex(x => x.date === entry.date);
   const e = Object.assign({}, i === -1 ? {} : state.journal[i], entry, { maj: nowLocal() });
@@ -1344,17 +1581,47 @@ function saveJournalEntry(entry, msg) {
   queueWrite('journal_save', { entry });
   saveCache();
   render();
-  toast(savedMsg(msg));
+  if (msg) toast(savedMsg(msg));
+  if (entry.date === ymd(new Date())) {
+    const today = jEntry(entry.date);
+    if (eveningComplete(today)) { clearDelivered(2100, 2199, 'journal'); cancelSnoozed('journal'); }
+    if (morningComplete(today)) { clearDelivered(2200, 2299, 'morning'); cancelSnoozed('morning'); }
+  }
+}
+
+function setVacation(from, to, on) {
+  const dates = [];
+  for (let d = parseDt(from), n = 0; d && parseDt(to) && d <= parseDt(to) && n < 90; d = addDays(d, 1), n++) dates.push(ymd(d));
+  let count = 0;
+  dates.forEach(date => {
+    const i = state.journal.findIndex(x => x.date === date);
+    if (!on && i === -1) return;                       // rien à retirer
+    const e = Object.assign({}, i === -1 ? { date } : state.journal[i], { vacances: on ? '1' : '', maj: nowLocal() });
+    if (i === -1) state.journal.push(e); else state.journal[i] = e;
+    queueWrite('journal_save', { entry: { date, vacances: on ? '1' : '' } });
+    count++;
+  });
+  state.journal.sort((x, y) => y.date.localeCompare(x.date));
+  saveCache();
+  render();
+  toast(savedMsg(on ? `🏖️ ${count} jour${count > 1 ? 's' : ''} marqué${count > 1 ? 's' : ''} en vacances` : `Vacances retirées sur ${count} jour${count > 1 ? 's' : ''}`));
+}
+
+function openVac() {
+  const f = $('#vac-form');
+  f.from.value = f.to.value = ymd(new Date());
+  $('#vac-dialog').showModal();
 }
 
 function submitJournal(ev) {
   ev.preventDefault();
   const f = $('#journal-form');
-  const entry = { date: f.date.value, commentaire: f.commentaire.value.trim(), cauchemar: f.cauchemar.value || '', panique: f.panique.value || '' };
+  const entry = { date: f.date.value, commentaire: f.commentaire.value.trim(), cauchemar: f.cauchemar.value || '', panique: f.panique.value || '', vacances: f.vacances.checked ? '1' : '', sans_reveil: f.sans_reveil.checked ? '1' : '' };
   SKEYS.forEach(k => { entry[k] = jv[k] || ''; });
   JTIMES.forEach(k => { entry[k] = f[k].value || ''; });
+  if (entry.sans_reveil) entry.reveil = '';
   if (!entry.date) return;
-  if (!jDone(entry) && !JTIMES.some(k => entry[k]) && !entry.cauchemar && !entry.panique) { toast('⚠️ Rien à enregistrer'); return; }
+  if (!jDone(entry) && !JTIMES.some(k => entry[k]) && !entry.cauchemar && !entry.panique && !entry.vacances && !entry.sans_reveil) { toast('⚠️ Rien à enregistrer'); return; }
   $('#journal-dialog').close();
   saveJournalEntry(entry, '🌙 Journée enregistrée');
 }
@@ -1363,9 +1630,14 @@ function openMorning() {
   const f = $('#morning-form');
   const date = ymd(new Date());
   const e = jEntry(date) || {};
-  const prev = state.journal.find(x => x.date !== date && x.reveil) || {};
+  const prev = state.journal.find(x => x.date !== date && (x.coucher_prevu || x.reveil)) || {};
+  f.coucher_prevu.value = e.coucher_prevu || prev.coucher_prevu || '';
+  f.coucher_reel.value = e.coucher_reel || '';
+  f.sans_reveil.checked = e.sans_reveil === '1';
+  f.reveil.value = f.sans_reveil.checked ? '' : (e.reveil || prev.reveil || '');
+  f.reveil.disabled = f.sans_reveil.checked;
   f.eveil.value = e.eveil || (new Date().getHours() < 11 ? nowHM() : '');
-  f.reveil.value = e.reveil || prev.reveil || '';
+  f.sortie_lit.value = e.sortie_lit || '';
   setRadio(f, 'cauchemar', e.cauchemar || '');
   setRadio(f, 'panique', e.panique || '');
   if (!$('#morning-dialog').open) $('#morning-dialog').showModal();
@@ -1374,8 +1646,15 @@ function openMorning() {
 function submitMorning(ev) {
   ev.preventDefault();
   const f = $('#morning-form');
+  const none = f.sans_reveil.checked;
   $('#morning-dialog').close();
-  saveJournalEntry({ date: ymd(new Date()), eveil: f.eveil.value || '', reveil: f.reveil.value || '', cauchemar: f.cauchemar.value || '', panique: f.panique.value || '' }, '☀️ Check-up enregistré');
+  saveJournalEntry({
+    date: ymd(new Date()),
+    coucher_prevu: f.coucher_prevu.value || '', coucher_reel: f.coucher_reel.value || '',
+    reveil: none ? '' : f.reveil.value || '', sans_reveil: none ? '1' : '',
+    eveil: f.eveil.value || '', sortie_lit: f.sortie_lit.value || '',
+    cauchemar: f.cauchemar.value || '', panique: f.panique.value || '',
+  }, '☀️ Check-up enregistré');
 }
 
 function deleteJournal() {
@@ -1509,6 +1788,8 @@ function initUi() {
   $('#ui-start').value = u.start;
   $('#ui-hours').value = u.hours;
   $('#ui-eve').value = u.eve;
+  $('#ui-am').value = u.am;
+  $('#ui-noon').value = u.noon;
   $('#ui-img').checked = u.autoImg;
   $('#ui-dfolder').value = u.dailyFolder;
   $('#ui-dtitle').value = u.dailyTitle;
@@ -1516,7 +1797,10 @@ function initUi() {
 }
 
 function saveUi() {
-  store.set(KEY.ui, {
+  store.set(KEY.ui, Object.assign({}, store.get(KEY.ui, {}), {
+    ppv: 2,
+    am: $('#ui-am').value || '08:00',
+    noon: $('#ui-noon').value || '13:00',
     start: $('#ui-start').value,
     hours: Math.min(72, Math.max(1, parseInt($('#ui-hours').value, 10) || 4)),
     eve: $('#ui-eve').value || '20:00',
@@ -1525,13 +1809,13 @@ function saveUi() {
     dailyTitle: $('#ui-dtitle').value.trim(),
     pp: $$('[data-pp]').filter(c => c.checked).map(c => c.dataset.pp),
     mods: Object.fromEntries($$('[data-mod]').map(c => [c.dataset.mod, c.checked])),
-  });
+  }));
   scheduleNotifSync();
   render();
 }
 
 function bindJournalMail() {
-  ['#ui-start', '#ui-hours', '#ui-eve', '#ui-img', '#ui-dfolder', '#ui-dtitle'].forEach(s => $(s).addEventListener('change', saveUi));
+  ['#ui-start', '#ui-hours', '#ui-eve', '#ui-am', '#ui-noon', '#ui-img', '#ui-dfolder', '#ui-dtitle'].forEach(s => $(s).addEventListener('change', saveUi));
   $$('[data-pp]').forEach(c => c.addEventListener('change', saveUi));
   $$('[data-mod]').forEach(c => c.addEventListener('change', saveUi));
   ['#srv-dm', '#srv-dm-h', '#srv-de', '#srv-de-h', '#srv-bk', '#srv-bk-f', '#srv-bk-fmt'].forEach(s => $(s).addEventListener('change', saveServerMods));
@@ -1569,6 +1853,27 @@ function bindJournalMail() {
   });
   $('#journal-form').addEventListener('submit', submitJournal);
   $('#morning-form').addEventListener('submit', submitMorning);
+  ['#journal-form', '#morning-form'].forEach(sel => {
+    const f = $(sel);
+    f.sans_reveil.addEventListener('change', () => {
+      f.reveil.disabled = f.sans_reveil.checked;
+      if (f.sans_reveil.checked) f.reveil.value = '';
+    });
+  });
+  $('#vac-form').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const f = $('#vac-form');
+    if (f.to.value < f.from.value) { toast('⚠️ La date de fin est avant le début'); return; }
+    $('#vac-dialog').close();
+    setVacation(f.from.value, f.to.value, true);
+  });
+  $('#vac-remove').addEventListener('click', () => {
+    const f = $('#vac-form');
+    if (!f.from.value || !f.to.value) return;
+    $('#vac-dialog').close();
+    setVacation(f.from.value, f.to.value, false);
+  });
+  $('#vac-cancel').addEventListener('click', () => $('#vac-dialog').close());
   $('#morning-cancel').addEventListener('click', () => $('#morning-dialog').close());
   document.addEventListener('click', ev => {
     const b = ev.target.closest('[data-now]');
@@ -1581,6 +1886,9 @@ function bindJournalMail() {
     const el = ev.target.closest('[data-jopen]');
     if (el) openJournal(el.dataset.jopen);
     if (ev.target.closest('[data-mopen]')) openMorning();
+    if (ev.target.closest('[data-vac]')) openVac();
+    const vf = ev.target.closest('[data-vfilter]');
+    if (vf) setVacFilter(vf.dataset.vfilter);
   });
 
   // e-mails
@@ -1622,6 +1930,62 @@ function bindJournalMail() {
     renderTplList();
     toast(savedMsg('✅ Modèle enregistré'));
   });
+}
+
+// ---------- recevoir un partage (menu « Partager » d'Android) ----------
+let pendingShared = null;
+
+async function sharedImageB64(uri) {
+  const C = window.Capacitor;
+  const res = await fetch(C && C.convertFileSrc ? C.convertFileSrc(uri) : uri);
+  if (!res.ok) throw new Error('image introuvable');
+  return compressImage(await res.blob());
+}
+
+function addSharedNote(contenu, imageB64) {
+  const first = String(contenu).split('\n')[0].slice(0, 120);
+  const payload = { gros_titre: dailyFolder(), titre: dailyTitle() || first || 'Partagé', contenu, echeance: '', google_type: HOUR_TYPE, liste: 'jour' };
+  if (imageB64) payload.image_b64 = imageB64;
+  const local = Object.assign({ id: 'tmp-' + Date.now() + Math.random().toString(36).slice(2, 6), status: 'En cours', compteur_relance: '0', date_archive: '', cal_event_id: '', has_image: !!imageB64, type: 'Note', cree_le: nowLocal() }, payload);
+  delete local.image_b64;
+  upsertLocal(local);
+  if (imageB64) state.images[local.id] = imageB64;
+  queueWrite('save', { item: payload }, local.id);
+  saveCache();
+  if (modOn('daynotes')) switchTab('daynotes'); else render();
+  toast(savedMsg('📥 Ajouté aux notes du jour'));
+}
+
+async function handleShared(item) {
+  if (!item) return;
+  if (!state.cfg) { pendingShared = item; return; }     // pas connecté : on garde, puis on importe après la connexion
+  if (!modOn('share')) return;
+  const parts = [item.subject, item.text].map(s => String(s || '').trim()).filter(Boolean);
+  const text = parts.filter((s, i) => parts.indexOf(s) === i).join('\n');
+  let img = '';
+  if (item.uri && /^image\//.test(item.type || '')) {
+    try { img = await sharedImageB64(item.uri); } catch (e) { toast('⚠️ Photo non importée : ' + e.message); }
+  }
+  if (!text && !img) return;
+  addSharedNote(text || '(photo partagée)', img);
+}
+
+function bindShare() {
+  const C = window.Capacitor;
+  const SR = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.ShareReceiver;
+  if (SR) {
+    SR.addListener('shared', item => handleShared(item));
+    SR.getShared().then(r => { if (r && r.shared) handleShared(r.item); }).catch(() => {});
+  }
+  // PWA installée (Chrome) : le partage arrive dans l'adresse (?share_text=…)
+  const q = new URLSearchParams(location.search);
+  if (q.has('share_title') || q.has('share_text') || q.has('share_url')) {
+    const url = q.get('share_url') || '';
+    const text = q.get('share_text') || '';
+    const item = { type: 'text/plain', subject: q.get('share_title') || '', text: [text, text.includes(url) ? '' : url].filter(Boolean).join('\n') };
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* pas grave */ }
+    setTimeout(() => handleShared(item), 400);
+  }
 }
 
 // ---------- raccourcis clavier (PC) et liens profonds (widget / raccourcis Android) ----------
@@ -1701,6 +2065,7 @@ function bind() {
     const id = card.dataset.id;
     const it = state.items.find(x => String(x.id) === id);
     if (!it) return;
+    if (String(b.dataset.act).indexOf('pp:') === 0) { postpone(id, b.dataset.act.slice(3)); return; }
     switch (b.dataset.act) {
       case 'done': complete(id); break;
       case 'restore': restore(id); break;
@@ -1819,6 +2184,8 @@ bindJournalMail();
 bindNotifs();
 bindKeys();
 bindDeepLinks();
+bindReorder();
+bindShare();
 // Sur grand écran (bureau), l'app s'ouvre sur « Notes du jour ». Une notification (APK) choisit elle-même son onglet.
 {
   const u = uiCfg();

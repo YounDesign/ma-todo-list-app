@@ -1,4 +1,4 @@
-# YounDesign PKM : app téléphone + Windows
+# YouNote : app téléphone + Windows
 
 ```
  Téléphone (Android)  ┐
@@ -59,12 +59,12 @@ Compte 20 à 30 minutes pour l'installation, à faire une seule fois.
 
 ## Étape 2 : mettre l'app en ligne (GitHub Pages, gratuit)
 
-1. Sur github.com, crée un **nouveau dépôt public**, par exemple `youndesign-app`.
+1. Sur github.com, crée un **nouveau dépôt public**, par exemple `younote-app`.
    *(Il ne contient aucun secret : l'adresse de l'API et le mot de passe sont saisis dans l'app.)*
 2. **Add file → Upload files** et glisse **le contenu** du dossier `pwa/`
    (`index.html`, `app.js`, `style.css`, `sw.js`, `manifest.webmanifest` et le dossier `icons`). → **Commit**.
 3. **Settings → Pages** → Source : **Deploy from a branch** → Branch : **main**, dossier **/ (root)** → **Save**.
-4. Après 1 à 2 minutes, l'app est en ligne sur : `https://TON-PSEUDO.github.io/youndesign-app/`
+4. Après 1 à 2 minutes, l'app est en ligne sur : `https://TON-PSEUDO.github.io/younote-app/`
 
 ---
 

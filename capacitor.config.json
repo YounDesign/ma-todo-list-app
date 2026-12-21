@@ -1,6 +1,6 @@
 {
-  "appId": "fr.youndesign.pkm",
-  "appName": "YounDesign",
+  "appId": "fr.younote.app",
+  "appName": "YouNote",
   "webDir": "www",
   "backgroundColor": "#f4f1ec",
   "android": {

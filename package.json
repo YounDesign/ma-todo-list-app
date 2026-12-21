@@ -1,8 +1,8 @@
 {
-  "name": "youndesign-pkm",
+  "name": "younote",
   "version": "1.0.0",
   "private": true,
-  "description": "YounDesign PKM : emballage Android (Capacitor) de la PWA",
+  "description": "YouNote : emballage Android (Capacitor) de la PWA",
   "dependencies": {
     "@capacitor/android": "^7.0.0",
     "@capacitor/app": "^7.0.0",

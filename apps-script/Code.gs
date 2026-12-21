@@ -1,5 +1,5 @@
 /**
- * YounDesign PKM — API Google Apps Script
+ * YouNote — API Google Apps Script
  * ---------------------------------------
  * Ce script est attaché à ton Google Sheet (Extensions → Apps Script).
  * Il lit/écrit les mêmes colonnes que l'app Streamlit : les deux restent compatibles.
@@ -22,11 +22,11 @@
 
 const COLS = ['id', 'status', 'date_archive', 'image_b64', 'notif_sent', 'gros_titre', 'titre',
   'echeance', 'contenu', 'type', 'cal_event_id', 'google_type', 'compteur_relance',
-  'liste', 'cree_le', 'recurrence', 'epingle']; // recurrence : '' | daily | weekdays | weekly | biweekly | monthly | yearly
+  'liste', 'cree_le', 'recurrence', 'epingle', 'ordre']; // recurrence : '' | daily | weekdays | weekly | biweekly | monthly | yearly
 // liste : '' (note) | 'long' (liste long terme) | 'jour' (note du jour)
 const LISTES = ['long', 'jour'];
 const RECURRENCES = ['daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'yearly'];
-const VERSION = 8; // l'app compare ce numéro pour t'avertir si Apps Script n'est pas à jour
+const VERSION = 10; // l'app compare ce numéro pour t'avertir si Apps Script n'est pas à jour
 const TZ = 'Europe/Paris';
 const DAY_TYPE = 'Tâche (Journée)';
 const HOUR_TYPE = 'Événement (Heure)';
@@ -37,7 +37,7 @@ const MAX_IMAGE_CHARS = 49000; // une cellule Google Sheets accepte 50 000 carac
 // ---------------------------------------------------------------------------
 
 function doGet() {
-  return json_({ ok: true, app: 'YounDesign PKM API', info: "L'API fonctionne. L'app utilise des requêtes POST." });
+  return json_({ ok: true, app: 'YouNote API', info: "L'API fonctionne. L'app utilise des requêtes POST." });
 }
 
 function doPost(e) {
@@ -83,7 +83,7 @@ const ACTIONS = {
       if (!o.gros_titre && !o.titre) return;
       items.push(public_(o));
     });
-    return { items: items, journal: journalRows_(), mails: mailRows_(), version: VERSION, modules: modulesConfig_(), now: nowStr_() };
+    return { items: items, journal: journalRows_(), mails: mailRows_(), version: VERSION, modules: modulesConfig_(), calendar: prop_('CALENDAR_ID') || Session.getEffectiveUser().getEmail(), now: nowStr_() };
   }),
 
   /** La photo d'un élément, chargée seulement quand on la demande. */
@@ -183,6 +183,9 @@ const ACTIONS = {
       set(k, /^\d{2}:\d{2}$/.test(String(e[k] || '')) ? e[k] : '');
     });
     ['cauchemar', 'panique'].forEach(k => set(k, ['0', '1'].indexOf(String(e[k])) !== -1 ? String(e[k]) : ''));
+    set('vacances', String(e.vacances) === '1' ? '1' : '');
+    set('sans_reveil', String(e.sans_reveil) === '1' ? '1' : '');
+    if (o.sans_reveil === '1') o.reveil = ''; // pas de réveil = pas d'heure de réveil sonné
     set('commentaire', String(e.commentaire || '').slice(0, 5000));
     auxUpsert_(a, 'date', o);
     return { entry: o };
@@ -233,7 +236,7 @@ const ACTIONS = {
     if (b64.length > 100 && b64.length < 200000) {
       attachments.push(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', 'photo.jpg'));
     }
-    MailApp.sendEmail({ to: to, subject: subject, body: String(req.body || '').trim() || '(message vide)', name: 'YounDesign', attachments: attachments });
+    MailApp.sendEmail({ to: to, subject: subject, body: String(req.body || '').trim() || '(message vide)', name: 'YouNote', attachments: attachments });
     return { sent: to, photo: attachments.length > 0, quota: MailApp.getRemainingDailyQuota() };
   },
 
@@ -249,9 +252,23 @@ const ACTIONS = {
     const to = ownEmail_();
     if (!to) throw new Error('Adresse introuvable : renseigne RAPPEL_EMAIL dans les propriétés du script');
     const r = recap_(req.kind === 'matin' ? 'matin' : 'soir');
-    MailApp.sendEmail({ to: to, subject: r.subject, body: r.body, name: 'YounDesign' });
+    MailApp.sendEmail({ to: to, subject: r.subject, body: r.body, name: 'YouNote' });
     return { sent: to };
   },
+
+  // Ordre manuel de tâches qui ont exactement la même échéance (glisser-déposer dans l'app)
+  reorder: (req) => withLock_(() => {
+    const t = table_();
+    const ids = (req.ids || []).map(String).slice(0, 200);
+    ids.forEach((id, k) => {
+      const i = t.values.findIndex(r => cell_(r[t.idx.id], 'id') === id);
+      if (i === -1) return;
+      const rng = t.sh.getRange(i + 2, t.idx.ordre + 1);
+      rng.setNumberFormat('@');
+      rng.setValue(String(k + 1));
+    });
+    return { ids: ids };
+  }),
 
   pin: (req) => mutate_(req.id, o => { o.epingle = req.pinned ? '1' : ''; }),
 
@@ -417,7 +434,7 @@ function nowStr_() {
 // ---------------------------------------------------------------------------
 
 // Les nouvelles colonnes se rajoutent À LA FIN (les anciennes lignes restent valides).
-const JOURNAL_COLS = ['date', 'humeur', 'fatigue', 'lever', 'coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'commentaire', 'maj', 'stress', 'precipitation', 'travail', 'eveil', 'cauchemar', 'panique'];
+const JOURNAL_COLS = ['date', 'humeur', 'fatigue', 'lever', 'coucher_prevu', 'coucher_reel', 'reveil', 'sortie_lit', 'commentaire', 'maj', 'stress', 'precipitation', 'travail', 'eveil', 'cauchemar', 'panique', 'vacances', 'sans_reveil'];
 const JOURNAL_FMT = { date: 'yyyy-MM-dd', coucher_prevu: 'HH:mm', coucher_reel: 'HH:mm', reveil: 'HH:mm', sortie_lit: 'HH:mm', eveil: 'HH:mm', maj: 'yyyy-MM-dd HH:mm:ss' };
 const MAIL_COLS = ['id', 'nom', 'to', 'sujet', 'corps', 'photo'];
 
@@ -520,7 +537,7 @@ function sendRecap_(kind) {
   const to = ownEmail_();
   if (!to) return;
   const r = recap_(kind);
-  MailApp.sendEmail({ to: to, subject: r.subject, body: r.body, name: 'YounDesign' });
+  MailApp.sendEmail({ to: to, subject: r.subject, body: r.body, name: 'YouNote' });
 }
 
 /** Un seul e-mail de synthèse : compteurs et quelques titres, jamais toute la liste. */
@@ -568,17 +585,28 @@ function recap_(kind) {
   };
 }
 
-const BACKUP_FOLDER = 'YounDesign sauvegardes';
-const BACKUP_PREFIX = 'YounDesign sauvegarde ';
+const BACKUP_FOLDER = 'YouNote sauvegardes';
+const BACKUP_PREFIX = 'YouNote sauvegarde ';
 const BACKUP_KEEP = 4;
 
+// Anciens noms (avant le changement de nom en YouNote) : le dossier est renommé, les anciennes copies restent comptées.
+const BACKUP_LEGACY_FOLDER = 'YounDesign sauvegardes';
+const BACKUP_LEGACY_PREFIX = 'YounDesign sauvegarde ';
+
 function backupFolder_() {
-  const it = DriveApp.getFoldersByName(BACKUP_FOLDER);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER);
+  let it = DriveApp.getFoldersByName(BACKUP_FOLDER);
+  if (it.hasNext()) return it.next();
+  it = DriveApp.getFoldersByName(BACKUP_LEGACY_FOLDER);
+  if (it.hasNext()) {
+    const old = it.next();
+    old.setName(BACKUP_FOLDER);
+    return old;
+  }
+  return DriveApp.createFolder(BACKUP_FOLDER);
 }
 
 /**
- * Copie le fichier ENTIER (tous les onglets) dans le dossier Drive « YounDesign sauvegardes ».
+ * Copie le fichier ENTIER (tous les onglets) dans le dossier Drive « YouNote sauvegardes ».
  * Seules les 4 copies les plus récentes sont gardées : la plus ancienne part à la corbeille (récupérable 30 jours).
  */
 function faireSauvegarde_(format) {
@@ -598,7 +626,7 @@ function faireSauvegarde_(format) {
   const it = folder.getFiles();
   while (it.hasNext()) {
     const f = it.next();
-    if (f.getName().indexOf(BACKUP_PREFIX) === 0) files.push(f);
+    if (f.getName().indexOf(BACKUP_PREFIX) === 0 || f.getName().indexOf(BACKUP_LEGACY_PREFIX) === 0) files.push(f);
   }
   files.sort((a, b) => b.getDateCreated() - a.getDateCreated());
   files.slice(BACKUP_KEEP).forEach(f => f.setTrashed(true));
@@ -693,7 +721,7 @@ function installerRappels() { supprimerAncienRappel_(); console.log('Ancien déc
 function sendEmail_(title, message) {
   const to = ownEmail_();
   if (!to) return;
-  MailApp.sendEmail({ to: to, subject: title, body: message, name: 'YounDesign' });
+  MailApp.sendEmail({ to: to, subject: title, body: message, name: 'YouNote' });
 }
 
 // ---------------------------------------------------------------------------
@@ -704,7 +732,7 @@ function sendEmail_(title, message) {
 function testerMail() {
   const to = ownEmail_();
   if (!to) throw new Error("Adresse introuvable : renseigne RAPPEL_EMAIL dans les propriétés du script");
-  MailApp.sendEmail({ to: to, subject: '✅ Test YounDesign', body: 'Si tu lis ceci, les e-mails fonctionnent.', name: 'YounDesign' });
+  MailApp.sendEmail({ to: to, subject: '✅ Test YouNote', body: 'Si tu lis ceci, les e-mails fonctionnent.', name: 'YouNote' });
   console.log('E-mail envoyé à : ' + to + ' | envois restants aujourd\'hui : ' + MailApp.getRemainingDailyQuota());
   console.log('Pas de message ? Regarde dans les Spams, et vérifie que cette adresse est bien la tienne.');
 }
@@ -725,7 +753,7 @@ function testerConfiguration() {
     console.log('Agenda : non configuré (CALENDAR_ID vide)');
   }
   if (prop_('RAPPEL_EMAIL')) {
-    sendEmail_('Test YounDesign PKM', 'Si tu lis ça, les e-mails fonctionnent ✅');
+    sendEmail_('Test YouNote', 'Si tu lis ça, les e-mails fonctionnent ✅');
     console.log('E-mail : test envoyé à ' + prop_('RAPPEL_EMAIL'));
   } else {
     console.log('E-mail : non configuré (RAPPEL_EMAIL vide)');

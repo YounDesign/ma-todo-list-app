@@ -1,4 +1,4 @@
-# YounDesign : fabriquer l'APK avec GitHub
+# YouNote : fabriquer l'APK avec GitHub
 
 Ce dépôt compile ton app (`pwa/`) en vrai fichier **.apk** Android grâce à GitHub Actions (gratuit).
 Rien à installer sur ton PC.
@@ -14,16 +14,16 @@ Rien à installer sur ton PC.
 3. Onglet **Actions** → si GitHub demande d'activer les workflows, accepte.
 4. Le build démarre tout seul au premier envoi. Sinon : **Actions → Build APK → Run workflow**.
 5. Compte 5 à 8 minutes. Quand c'est vert ✅ :
-   - Onglet **Releases** (colonne de droite de la page du dépôt) → télécharge **YounDesign.apk**.
+   - Onglet **Releases** (colonne de droite de la page du dépôt) → télécharge **YouNote.apk**.
 
 ## Installer sur le téléphone
 
-1. Ouvre la page **Releases** de ton dépôt depuis le téléphone, télécharge `YounDesign.apk`.
+1. Ouvre la page **Releases** de ton dépôt depuis le téléphone, télécharge `YouNote.apk`.
 2. Ouvre le fichier. Android demande d'autoriser l'installation depuis ce navigateur : accepte.
-3. Lance **YounDesign**, entre l'URL `/exec` de ton Apps Script + le mot de passe.
+3. Lance **YouNote**, entre l'URL `/exec` de ton Apps Script + le mot de passe.
 
 Lien qui pointe toujours vers la dernière version :
-`https://github.com/TON-PSEUDO/TON-DEPOT/releases/latest/download/YounDesign.apk`
+`https://github.com/TON-PSEUDO/TON-DEPOT/releases/latest/download/YouNote.apk`
 (ne marche que si le dépôt est **public**).
 
 ## Mettre à jour l'app
@@ -35,8 +35,7 @@ Installe-le par-dessus l'ancien (les données et la connexion sont conservées, 
 
 - L'APK n'utilise pas le service worker : les fichiers sont déjà dans l'app, elle s'ouvre donc instantanément
   et hors connexion. Les données, elles, viennent toujours de ton Google Sheet.
-- La clé de signature (`signing/youndesign.keystore`) est dans le dépôt : pratique pour les mises à jour,
-  suffisant pour une app perso installée à la main. Ne publie pas cette app sur le Play Store avec cette clé.
+- La clé de signature n'est pas dans le dépôt (voir « Clé de signature » plus bas).
 - Tu peux continuer à héberger `pwa/` sur GitHub Pages en parallèle (Settings → Pages) : l'URL sera `.../pwa/`
   si tu publies depuis la racine, ou garde ton ancien dépôt Pages tel quel.
 
@@ -123,7 +122,7 @@ Accueil (désactivé par défaut), Notes du jour, Journal, Tendances, Long terme
 
 - **ntfy supprimé** (Apps Script, Streamlit, documentation). Le déclencheur « toutes les 5 minutes » et les e-mails « un par tâche » disparaissent aussi.
   Pour nettoyer l'ancien déclencheur : exécute `installerRappels` une fois dans l'éditeur (ou laisse-le se retirer tout seul).
-- **Sauvegarde du fichier entier** : copie complète du Sheet dans le dossier Drive « YounDesign sauvegardes »,
+- **Sauvegarde du fichier entier** : copie complète du Sheet dans le dossier Drive « YouNote sauvegardes »,
   **4 copies maximum** (la plus ancienne part à la corbeille). Chaque jour ou chaque semaine, en Google Sheet ou en Excel (.xlsx).
   ⚙︎ → « Sauvegarder maintenant » pour essayer. Première fois : exécute `testerSauvegarde` dans l'éditeur Apps Script.
 - **⭐ Épinglés** : bouton ☆ sur chaque carte, onglet dédié (module activable).
@@ -135,11 +134,55 @@ Accueil (désactivé par défaut), Notes du jour, Journal, Tendances, Long terme
 **Windows (Edge ou Chrome)** : ouvre l'adresse du site (Settings → Pages), connecte-toi (URL `/exec` + mot de passe),
 puis icône « Installer l'application » dans la barre d'adresse (ou ⋯ → Applications → Installer ce site comme application).
 
-**Android (APK)** : sur le téléphone, ouvre l'onglet **Releases** du dépôt, télécharge `YounDesign.apk`, ouvre-le et autorise
-l'installation depuis ce navigateur. Lance l'app, connecte-toi. Widget : appui long sur l'écran d'accueil → Widgets → YounDesign.
+**Android (APK)** : sur le téléphone, ouvre l'onglet **Releases** du dépôt, télécharge `YouNote.apk`, ouvre-le et autorise
+l'installation depuis ce navigateur. Lance l'app, connecte-toi. Widget : appui long sur l'écran d'accueil → Widgets → YouNote.
 
 ## Clé de signature (mise à jour sans désinstaller)
 
 La clé n'est PAS dans le dépôt : elle vient des Secrets GitHub `KEYSTORE_BASE64` et `KEYSTORE_PASSWORD`
 (Settings → Secrets and variables → Actions). Sans eux, le build crée une clé jetable (l'APK s'installe, mais
 chaque nouvelle version demande de désinstaller l'ancienne). Après un changement de clé, désinstalle l'ancienne app une fois.
+
+## Nom de l'app : YouNote
+
+Renommée partout (app, APK `YouNote.apk`, e-mails, notifications, dossier Drive « YouNote sauvegardes »).
+Le dossier de sauvegardes existant « YounDesign sauvegardes » est renommé automatiquement à la prochaine sauvegarde.
+Identifiant Android : `fr.younote.app` : c'est une **nouvelle app** pour Android (désinstalle l'ancienne « YounDesign »).
+
+## v9
+
+- **📅 Agenda** : bouton dans la barre du haut (ouvre Google Agenda sur la journée) et sur chaque tâche (ouvre son événement).
+  Sur Android, le lien s'ouvre dans l'app Google Agenda si elle est installée (même compte = même agenda que ton téléphone).
+- **↕️ Réordonner** : appui long (0,5 s) sur une tâche, puis glisse-la sur une autre tâche **de même date et même heure**
+  (seulement celles-là), relâche. L'ordre est enregistré (colonne `ordre`) et gardé partout.
+- **Nouveaux reports** : Aujourd'hui (heure du matin), Aujourd'hui (heure de midi), Lundi prochain (matin), Vendredi (midi, week-end).
+  Les heures « matin » (08:00) et « midi » (13:00) se règlent dans ⚙︎ ; chaque bouton s'active ou se désactive.
+- **🏖️ Vacances** : case « Jour de vacances » dans le journal + bouton « Vacances… » pour marquer ou retirer une période.
+  Les moyennes et tendances se filtrent : Tous / Hors vacances / Vacances, et une comparaison vacances vs hors vacances est ajoutée.
+- ⚠️ Apps Script : nouvelle version à déployer (`VERSION = 9`). Les colonnes `ordre` et `vacances` se créent toutes seules.
+
+## v10
+
+- **⏰ Pas de réveil** : case dans le journal du soir et du matin. L'heure de réveil sonné est alors vidée ;
+  l'historique affiche « pas de réveil », et les Tendances comparent les jours sans réveil et avec réveil.
+- **Journal du matin complet** : coucher prévu, endormissement, réveil sonné, réveillé à, sorti du lit, mauvais rêve, panique.
+  Tout reste modifiable le soir ; c'est la même ligne du journal.
+- **Rappels du matin et du soir** : ils partent à l'heure prévue même si tu as commencé à remplir (ils s'arrêtent seulement quand
+  tout est rempli : 6 critères le soir ; réveillé à + réveil ou « pas de réveil » + rêve + panique le matin).
+  Ils sont persistants (canal « importance haute », ils restent affichés tant que tu ne les touches pas) et disparaissent quand tout est rempli.
+  Deux options dans ⚙︎ → Notifications : « persistants » et « arrêter quand tout est rempli ».
+  Pour des heures exactes sur Android 12+, autorise « Alarmes et rappels » pour YouNote dans les réglages du téléphone.
+- ⚠️ Apps Script : nouvelle version à déployer (`VERSION = 10`) ; la colonne `sans_reveil` se crée toute seule.
+
+## v11
+
+- **Boutons dans les notifications** (rappels du soir, du matin et ménage) : « Plus tard (N min) » re-sonne dans N minutes
+  (10 min à 2 h, réglable dans ⚙︎) ; « Ouvrir le journal » / « Ouvrir le check-up » / « Faire le ménage » ouvre directement le bon formulaire.
+  Android lance l'app quand on touche un bouton : pour « Plus tard », l'app repart aussitôt en arrière-plan (un bref éclair est normal).
+  Terminer le journal annule aussi les « Plus tard » en attente.
+- **Partager vers YouNote** (Android) : dans le menu Partager de n'importe quelle app (navigateur, messages, galerie…),
+  choisis YouNote : une **note du jour** est créée (titre « Divers », le texte ou le lien dans le contenu, la photo jointe si c'est une image).
+  Si tu n'es pas connecté, l'import se fait après la connexion. Module désactivable dans ⚙︎ → Modules.
+  La PWA installée depuis Chrome reçoit aussi les partages de texte et de liens.
+- Build : le package Java est lu dans le projet Android généré (plus de supposition), MainActivity est remplacée
+  par une version qui enregistre le plugin de partage (`android-extras/`).

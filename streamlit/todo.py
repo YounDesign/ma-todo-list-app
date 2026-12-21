@@ -96,7 +96,7 @@ def save_data(df_to_save):
 
 # --- SÉCURITÉ ---
 if "password_correct" not in st.session_state:
-    st.title("🔒 Accès Privé YounDesign")
+    st.title("🔒 Accès Privé YouNote")
     pwd = st.text_input("Mot de passe", type="password")
     if st.button("Connexion"):
         if pwd == st.secrets["password"]:
@@ -106,7 +106,7 @@ if "password_correct" not in st.session_state:
     st.stop()
 
 # --- INITIALISATION ---
-st.set_page_config(page_title="YounDesign PKM", layout="wide")
+st.set_page_config(page_title="YouNote", layout="wide")
 df = load_data()
 now_fr = get_now_fr()
 today_date = now_fr.date()
