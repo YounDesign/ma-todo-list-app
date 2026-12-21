@@ -71,14 +71,14 @@ jobs:
           MANIFEST=android/app/src/main/AndroidManifest.xml
           sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application#' "$MANIFEST"
 
-      - name: Widget, raccourcis d'icône et liens profonds
+      - name: Widget, raccourcis, partage et liens profonds (Android)
         run: |
           RES=android/app/src/main/res
-          mkdir -p "$RES/layout" "$RES/xml" "$RES/drawable" android/app/src/main/java/fr/younote/app
-          cp android-extras/QuickNoteWidget.java android/app/src/main/java/fr/younote/app/
+          mkdir -p "$RES/layout" "$RES/xml" "$RES/drawable"
           cp android-extras/widget_quick.xml "$RES/layout/"
           cp android-extras/widget_bg.xml "$RES/drawable/"
           cp android-extras/widget_quick_info.xml android-extras/shortcuts.xml "$RES/xml/"
+          # copie les classes Java dans le bon package (lu dans MainActivity) et modifie le manifeste
           python3 android-extras/patch_manifest.py
 
       - name: Numéro de version + signature
