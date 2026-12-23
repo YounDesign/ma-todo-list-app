@@ -186,3 +186,14 @@ Identifiant Android : `fr.younote.app` : c'est une **nouvelle app** pour Android
   La PWA installée depuis Chrome reçoit aussi les partages de texte et de liens.
 - Build : le package Java est lu dans le projet Android généré (plus de supposition), MainActivity est remplacée
   par une version qui enregistre le plugin de partage (`android-extras/`).
+
+## v12
+
+- **🧭 Revue guidée de la semaine** : un assistant, un élément à la fois, en 3 étapes : retards, notes du jour à trier, liste long terme.
+  Boutons : Fait, Demain, Lundi, +7 jours, Long terme, Garder en notes, Supprimer, Passer. Un résumé à la fin.
+  Où la lancer : onglet Long terme, tuile de l'Accueil, ⚙︎, touche V au clavier, lien `younote://review`.
+  Rappel hebdomadaire optionnel (⚙︎ → Notifications : jour et heure, par défaut dimanche 18:00) avec les boutons « Plus tard » et « Faire la revue ».
+- **☑️ Cases à cocher dans les notes** : une ligne `- [ ] lait` devient une case à cocher dans la carte (progression ☑ 1/3).
+  Dans le formulaire : bouton « ☑️ Case à cocher » (ligne ou lignes sélectionnées), et la touche Entrée enchaîne une nouvelle case
+  (Entrée sur une case vide termine la liste). Les cases cochées sont enregistrées tout de suite. Dans les e-mails et notifications : « ☐ lait / ☑ pain ».
+- Deux modules à activer ou désactiver dans ⚙︎ → Modules. Aucune mise à jour d'Apps Script n'est nécessaire.

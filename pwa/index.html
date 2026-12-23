@@ -128,6 +128,7 @@
       <label>Contenu / Description
         <textarea name="contenu" rows="4"></textarea>
       </label>
+      <button type="button" id="btn-checklist" class="btn sm" style="justify-self:start" title="Ajoute une case à cocher sur la ligne (Entrée enchaîne les cases)">☑️ Case à cocher</button>
       <div class="grid2">
         <label>Date <small>(vide = note)</small>
           <input name="date" type="date">
@@ -184,6 +185,8 @@
       <label class="check-row"><input type="checkbox" data-mod="home"><span>🏠 Accueil : tableau de bord du jour</span></label>
       <label class="check-row"><input type="checkbox" data-mod="pins"><span>⭐ Épingler des éléments (onglet Épinglés)</span></label>
       <label class="check-row"><input type="checkbox" data-mod="share"><span>📥 Recevoir les partages des autres apps (note du jour)</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="weekly"><span>🧭 Revue guidée de la semaine</span></label>
+      <label class="check-row"><input type="checkbox" data-mod="checklist"><span>☑️ Cases à cocher dans les notes</span></label>
       <label class="check-row"><input type="checkbox" data-mod="agenda"><span>📅 Lien vers l'agenda (barre du haut et cartes)</span></label>
       <label class="check-row"><input type="checkbox" data-mod="reorder"><span>↕️ Réordonner par appui long (tâches de même heure)</span></label>
       <label class="check-row"><input type="checkbox" data-mod="daynotes"><span>🗒️ Notes du jour et ménage du soir</span></label>
@@ -275,6 +278,16 @@
           <input type="time" id="nt-journal-at" value="21:00">
         </label>
       </div>
+      <label class="check-row"><input type="checkbox" id="nt-weekly"><span>Rappel de la revue guidée de la semaine</span></label>
+      <div class="grid2">
+        <label>Jour
+          <select id="nt-weekly-day">
+            <option value="0">dimanche</option><option value="1">lundi</option><option value="2">mardi</option><option value="3">mercredi</option>
+            <option value="4">jeudi</option><option value="5">vendredi</option><option value="6">samedi</option>
+          </select>
+        </label>
+        <label>Heure <input type="time" id="nt-weekly-at" value="18:00"></label>
+      </div>
       <label class="check-row"><input type="checkbox" id="nt-persist"><span>Rappels du soir et du matin persistants (ils restent jusqu'à ce que je les touche)</span></label>
       <label class="check-row"><input type="checkbox" id="nt-stop"><span>Arrêter le rappel quand tout est rempli (sinon il sonne même si c'est fini)</span></label>
       <label>Bouton « Plus tard » : reporter de
@@ -287,6 +300,7 @@
       <button id="btn-nt-test" type="button" class="btn">🔔 Tester une notification</button>
     </div>
     <div class="stack">
+      <button id="btn-review-now" class="btn">🧭 Lancer la revue de la semaine</button>
       <button id="btn-mailtest" class="btn">📨 Envoyer un e-mail de test</button>
       <button id="btn-mailtpl" class="btn">✉️ Mes modèles d'e-mails</button>
       <button id="btn-copylink" class="btn">🔗 Copier le lien d'installation (sans mot de passe)</button>
@@ -333,6 +347,20 @@
         <button type="submit" class="btn primary">💾 Enregistrer</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Revue guidée de la semaine -->
+  <dialog id="review-dialog" class="sheet">
+    <div id="review-pad">
+      <div class="rv-head"><b id="rv-step"></b><span id="rv-prog" class="muted small"></span></div>
+      <div id="rv-body"></div>
+      <div id="rv-actions" class="rv-actions"></div>
+      <div class="form-actions">
+        <button type="button" id="rv-skip" class="btn">Passer →</button>
+        <span class="spacer"></span>
+        <button type="button" id="rv-close" class="btn primary">Quitter</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Vacances -->

@@ -9,7 +9,7 @@ const HOUR_TYPE = 'Événement (Heure)';
 const KEY = { cfg: 'yd_cfg', cache: 'yd_cache', tab: 'yd_tab', open: 'yd_open', draft: 'yd_draft', notif: 'yd_notif', outbox: 'yd_outbox', ui: 'yd_ui' };
 const MAX_IMG = 45000;
 const DAILY = 'Notes du jour';
-const MODS_DEFAULT = { share: true, agenda: true, reorder: true, pins: true, home: false, daynotes: true, journal: true, insights: true, long: true, recurring: true, mail: true, search: true, pc: true, keys: true };
+const MODS_DEFAULT = { weekly: true, checklist: true, share: true, agenda: true, reorder: true, pins: true, home: false, daynotes: true, journal: true, insights: true, long: true, recurring: true, mail: true, search: true, pc: true, keys: true };
 const UI_DEFAULT = { dailyFolder: 'Notes du jour', dailyTitle: 'Divers', start: 'auto', pp: ['h', 'eve', 't8', 't13', 'd1', 'j1', 'mon', 'fri', 'd7', 'd30'], ppv: 2, am: '08:00', noon: '13:00', hours: 4, eve: '20:00', autoImg: false, vacFilter: 'all' };
 function uiCfg() {
   const c = store.get(KEY.ui, {});
@@ -19,6 +19,110 @@ function uiCfg() {
 }
 const dailyFolder = () => (uiCfg().dailyFolder || '').trim() || DAILY;
 const dailyTitle = () => (typeof uiCfg().dailyTitle === 'string' ? uiCfg().dailyTitle.trim() : 'Divers');
+// ---------- cases à cocher dans les notes : lignes « - [ ] texte » / « - [x] texte » ----------
+const CHK_RE = /^(\s*)[-*]\s\[( |x|X)\]\s?(.*)$/;
+const hasChecklist = c => modOn('checklist') && String(c || '').split('\n').some(l => CHK_RE.test(l));
+function checklistStats(c) {
+  let t = 0, d = 0;
+  String(c || '').split('\n').forEach(l => { const m = CHK_RE.exec(l); if (m) { t++; if (m[2] !== ' ') d++; } });
+  return { t, d };
+}
+const chkBadge = it => {
+  if (!hasChecklist(it.contenu)) return '';
+  const s = checklistStats(it.contenu);
+  return ` <small class="chk-prog">${s.d === s.t ? '✅' : '☑'} ${s.d}/${s.t}</small>`;
+};
+/** Texte brut d'une ligne ou d'un contenu : « - [ ] lait » devient « ☐ lait » (e-mails, notifications). */
+const plainChecklist = c => String(c || '').replace(/^(\s*)[-*]\s\[ \]\s?/gm, '$1☐ ').replace(/^(\s*)[-*]\s\[[xX]\]\s?/gm, '$1☑ ');
+function bodyHtml(it) {
+  const c = String(it.contenu || '');
+  if (!c) return '';
+  if (!hasChecklist(c)) return `<p class="card-body">${esc(c)}</p>`;
+  const lock = it.status === 'En cours' ? '' : ' disabled';
+  const rows = c.split('\n').map((l, i) => {
+    const m = CHK_RE.exec(l);
+    if (!m) return l.trim() ? `<div class="chk-text">${esc(l)}</div>` : '';
+    const on = m[2] !== ' ';
+    return `<label class="chk${on ? ' done' : ''}"><input type="checkbox" data-chk="${i}"${on ? ' checked' : ''}${lock}><span>${esc(m[3])}</span></label>`;
+  }).join('');
+  return `<div class="card-body chk-list">${rows}</div>`;
+}
+
+function saveContenu(i, contenu) {
+  const before = state.items[i];
+  const payload = {
+    id: before.id, gros_titre: before.gros_titre, titre: before.titre, contenu,
+    echeance: before.echeance || '', liste: before.liste || '', recurrence: before.recurrence || '',
+    google_type: before.google_type === DAY_TYPE ? DAY_TYPE : HOUR_TYPE,
+  };
+  state.items[i] = Object.assign({}, before, { contenu });
+  queueWrite('save', { item: payload });
+  saveCache();
+  render();
+}
+
+function toggleCheck(id, line) {
+  const i = state.items.findIndex(x => String(x.id) === String(id));
+  if (i === -1) return;
+  const lines = String(state.items[i].contenu || '').split('\n');
+  const m = CHK_RE.exec(lines[line] || '');
+  if (!m) return;
+  lines[line] = `${m[1]}- [${m[2] === ' ' ? 'x' : ' '}] ${m[3]}`;
+  saveContenu(i, lines.join('\n'));
+}
+
+function bindChecklist() {
+  $('#main').addEventListener('change', ev => {
+    const c = ev.target.closest && ev.target.closest('input[data-chk]');
+    const card = c && c.closest('.card');
+    if (card) toggleCheck(card.dataset.id, +c.dataset.chk);
+  });
+  const ta = $('#item-form').contenu;
+  const lineBounds = () => {
+    const v = ta.value, pos = ta.selectionStart;
+    const start = v.lastIndexOf('\n', pos - 1) + 1;
+    const end = v.indexOf('\n', pos) === -1 ? v.length : v.indexOf('\n', pos);
+    return { v, pos, start, end };
+  };
+  const touch = () => ta.dispatchEvent(new Event('input', { bubbles: true }));
+  // Entrée sur une ligne à cocher : nouvelle case ; sur une case vide : fin de la liste
+  const onEnter = ev => {
+    if (!modOn('checklist')) return;
+    const { v, pos, start, end } = lineBounds();
+    const m = CHK_RE.exec(v.slice(start, end));
+    if (!m) return;
+    ev.preventDefault();
+    if (!m[3].trim()) {
+      ta.value = v.slice(0, start) + v.slice(end);
+      ta.selectionStart = ta.selectionEnd = start;
+    } else {
+      const ins = `\n${m[1]}- [ ] `;
+      ta.value = v.slice(0, pos) + ins + v.slice(pos);
+      ta.selectionStart = ta.selectionEnd = pos + ins.length;
+    }
+    touch();
+  };
+  ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) onEnter(ev); });
+  ta.addEventListener('beforeinput', ev => { if (ev.inputType === 'insertParagraph' || ev.inputType === 'insertLineBreak') onEnter(ev); });
+  // bouton : (dé)coche-able sur la ligne, ou sur toutes les lignes sélectionnées
+  $('#btn-checklist').addEventListener('click', () => {
+    const v = ta.value;
+    const a0 = v.lastIndexOf('\n', ta.selectionStart - 1) + 1;
+    const e0 = v.indexOf('\n', Math.max(ta.selectionEnd, a0));
+    const b0 = e0 === -1 ? v.length : e0;
+    const lines = v.slice(a0, b0).split('\n');
+    const allChk = lines.every(l => CHK_RE.test(l));
+    const out = lines.map(l => allChk ? l.replace(CHK_RE, (_, ind, __, txt) => ind + txt) : (CHK_RE.test(l) ? l : `- [ ] ${l.replace(/^\s*[-*]\s+/, '')}`));
+    ta.value = v.slice(0, a0) + out.join('\n') + v.slice(b0);
+    ta.selectionStart = ta.selectionEnd = a0 + out.join('\n').length;
+    ta.focus();
+    touch();
+  });
+  const sync = () => { $('#btn-checklist').hidden = !modOn('checklist'); };
+  sync();
+  document.addEventListener('click', sync);
+}
+
 const hLabel = hm => { const p = String(hm).split(':').map(Number); return p[1] ? `${p[0]}h${pad(p[1])}` : `${p[0]}h`; };
 const atTime = (day, hm) => { const p = String(hm).split(':').map(Number); return new Date(day.getFullYear(), day.getMonth(), day.getDate(), p[0] || 0, p[1] || 0, 0, 0); };
 const ordreCmp = (x, y) => (+x.ordre || 1e9) - (+y.ordre || 1e9);
@@ -34,7 +138,7 @@ function applyModules() {
   if (rl) rl.hidden = !modOn('recurring');
 }
 const SERVER_VERSION = 10;
-const APP_BUILD = 11; // numéro de cette version de l'app (affiché dans ⚙︎)
+const APP_BUILD = 12; // numéro de cette version de l'app (affiché dans ⚙︎)
 document.addEventListener('DOMContentLoaded', () => { const v = document.getElementById('brand-ver'); if (v) v.textContent = 'v' + APP_BUILD; }); // numéro attendu dans Code.gs (const VERSION)
 
 // ---------- stockage local (protégé : peut échouer en navigation privée) ----------
@@ -196,8 +300,8 @@ function cardHtml(it, opts = {}) {
       <span class="card-cat">${emoji} ${esc(it.gros_titre)}</span>
       ${n > 0 ? `<span class="card-relances">⚠️ ${n} report${n > 1 ? 's' : ''}</span>` : ''}
     </div>
-    <h3>${it.epingle ? '⭐ ' : ''}${dt && it.recurrence && modOn('recurring') ? '🔁 ' : ''}${dt ? (dayOnly ? '📌' : '⏰') : (it.liste === 'long' ? '📋' : it.liste === 'jour' ? '🗒️' : '📝')} ${esc(it.titre)}</h3>
-    ${it.contenu ? `<p class="card-body">${esc(it.contenu)}</p>` : ''}
+    <h3>${it.epingle ? '⭐ ' : ''}${dt && it.recurrence && modOn('recurring') ? '🔁 ' : ''}${dt ? (dayOnly ? '📌' : '⏰') : (it.liste === 'long' ? '📋' : it.liste === 'jour' ? '🗒️' : '📝')} ${esc(it.titre)}${chkBadge(it)}</h3>
+    ${bodyHtml(it)}
     ${procra && active ? '<div class="card-procra">🚨 STOP PROCRASTINATION ! 🚨</div>' : ''}
     ${dt ? `<div class="card-date">📅 ${fmtDt(dt, dayOnly)}</div>` : ''}
     ${!dt && it.liste === 'jour' && parseDt(it.cree_le) ? `<div class="card-date">🕒 ${esc(whenAdded(it))}</div>` : ''}
@@ -329,7 +433,7 @@ function render() {
     }
     case 'long': {
       const items = longItems(list);
-      html = reviewBanner(items.length);
+      html = reviewBanner(items.length) + reviewBar();
       html += items.length ? byFolderHtml(items) : empty('📋', 'Ta liste long terme est vide.<br>Une tâche non faite ? Touche « 📋 Long terme » sur sa carte.');
       break;
     }
@@ -1114,7 +1218,7 @@ async function onLogin(ev) {
 
 
 // ---------- notifications de l'app (APK Android : notifications locales, sans serveur) ----------
-const NOTIF_DEFAULT = { review: { on: false, days: 7, next: '' }, tasks: { on: false }, clean: { on: false, at: '20:00' }, journal: { on: false, at: '21:00' }, morning: { on: false, at: '07:30' }, opts: { persist: true, stop: true, snooze: 30 } };
+const NOTIF_DEFAULT = { review: { on: false, days: 7, next: '' }, tasks: { on: false }, clean: { on: false, at: '20:00' }, journal: { on: false, at: '21:00' }, morning: { on: false, at: '07:30' }, opts: { persist: true, stop: true, snooze: 30 }, weekly: { on: false, day: 0, at: '18:00' } };
 function notifCfg() {
   const c = store.get(KEY.notif, {});
   return {
@@ -1124,6 +1228,7 @@ function notifCfg() {
     journal: Object.assign({}, NOTIF_DEFAULT.journal, c.journal),
     morning: Object.assign({}, NOTIF_DEFAULT.morning, c.morning),
     opts: Object.assign({}, NOTIF_DEFAULT.opts, c.opts),
+    weekly: Object.assign({}, NOTIF_DEFAULT.weekly, c.weekly),
   };
 }
 const localInput = d => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -1156,6 +1261,7 @@ function notifActionTypes() {
     { id: 'yn-journal', actions: [snooze, { id: 'open', title: 'Ouvrir le journal' }] },
     { id: 'yn-morning', actions: [snooze, { id: 'open', title: 'Ouvrir le check-up' }] },
     { id: 'yn-clean', actions: [snooze, { id: 'open', title: 'Faire le ménage' }] },
+    { id: 'yn-weekly', actions: [snooze, { id: 'open', title: 'Faire la revue' }] },
   ];
 }
 
@@ -1169,7 +1275,7 @@ async function syncNotifications() {
     // les reports « Plus tard » (ids 3000-3099) ne sont pas annulés par la re-planification
     const old = (pending.notifications || []).filter(n => !(n.id >= 3000 && n.id < 3100));
     if (old.length) await ln.cancel({ notifications: old.map(n => ({ id: n.id })) });
-    if (!cfg.review.on && !cfg.tasks.on && !cfg.clean.on && !cfg.journal.on && !cfg.morning.on) return;
+    if (!cfg.review.on && !cfg.tasks.on && !cfg.clean.on && !cfg.journal.on && !cfg.morning.on && !cfg.weekly.on) return;
     if (!(await notifPermission(false))) return;
     const now = new Date();
     const out = [];
@@ -1209,6 +1315,17 @@ async function syncNotifications() {
       }
     }
 
+    if (cfg.weekly.on && modOn('weekly')) {
+      const [wh, wm] = (cfg.weekly.at || '18:00').split(':').map(Number);
+      const body = `${activeTasks(state.items).filter(x => x.dt < startOfDay(now)).length} en retard · ${dayNotes(state.items).length} notes à trier · ${longItems(state.items).length} en long terme`;
+      for (let k = 0; k < 8; k++) {
+        const delta = ((cfg.weekly.day - now.getDay() + 7) % 7) + 7 * k;
+        const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + delta, wh || 0, wm || 0);
+        if (at <= now) continue;
+        out.push({ id: 2300 + k, title: '🧭 Revue de la semaine', body, schedule: { at, allowWhileIdle: true }, extra: { tab: 'long', kind: 'weekly' }, actionTypeId: 'yn-weekly', channelId: 'yn-journal', ongoing: false, autoCancel: true });
+      }
+    }
+
     if (cfg.morning.on && modOn('journal')) {
       const [mh, mm] = (cfg.morning.at || '07:30').split(':').map(Number);
       const doneToday = cfg.opts.stop && morningComplete(jEntry(ymd(now)));
@@ -1245,7 +1362,7 @@ async function syncNotifications() {
 function initNotifUi() {
   const native = !!LN();
   const cfg = notifCfg();
-  ['#nt-review', '#nt-days', '#nt-next', '#nt-clean', '#nt-morning', '#nt-journal', '#nt-persist', '#nt-stop', '#nt-snooze', '#nt-tasks', '#btn-nt-test'].forEach(s => { $(s).disabled = !native; });
+  ['#nt-review', '#nt-days', '#nt-next', '#nt-clean', '#nt-morning', '#nt-journal', '#nt-weekly', '#nt-weekly-day', '#nt-weekly-at', '#nt-persist', '#nt-stop', '#nt-snooze', '#nt-tasks', '#btn-nt-test'].forEach(s => { $(s).disabled = !native; });
   $('#nt-info').textContent = native
     ? 'Notifications locales : elles marchent même sans connexion, app fermée.'
     : "Les notifications sont disponibles dans l'app Android (APK). L'heure du ménage règle quand la bulle apparaît sur l'onglet.";
@@ -1257,6 +1374,9 @@ function initNotifUi() {
   $('#nt-persist').checked = cfg.opts.persist;
   $('#nt-stop').checked = cfg.opts.stop;
   $('#nt-snooze').value = String(cfg.opts.snooze);
+  $('#nt-weekly').checked = cfg.weekly.on;
+  $('#nt-weekly-day').value = String(cfg.weekly.day);
+  $('#nt-weekly-at').value = cfg.weekly.at || '18:00';
   $('#nt-morning').checked = cfg.morning.on;
   $('#nt-morning-at').value = cfg.morning.at || '07:30';
   $('#nt-journal').checked = cfg.journal.on;
@@ -1274,10 +1394,11 @@ async function saveNotifUi() {
     journal: { on: $('#nt-journal').checked, at: $('#nt-journal-at').value || '21:00' },
     morning: { on: $('#nt-morning').checked, at: $('#nt-morning-at').value || '07:30' },
     opts: { persist: $('#nt-persist').checked, stop: $('#nt-stop').checked, snooze: parseInt($('#nt-snooze').value, 10) || 30 },
+    weekly: { on: $('#nt-weekly').checked, day: parseInt($('#nt-weekly-day').value, 10) || 0, at: $('#nt-weekly-at').value || '18:00' },
   };
-  if ((cfg.review.on || cfg.tasks.on || cfg.clean.on || cfg.journal.on || cfg.morning.on) && LN() && !(await notifPermission(true))) {
-    cfg.review.on = false; cfg.tasks.on = false; cfg.clean.on = false; cfg.journal.on = false; cfg.morning.on = false;
-    $('#nt-morning').checked = false; $('#nt-review').checked = false; $('#nt-tasks').checked = false; $('#nt-clean').checked = false; $('#nt-journal').checked = false;
+  if ((cfg.review.on || cfg.tasks.on || cfg.clean.on || cfg.journal.on || cfg.morning.on || cfg.weekly.on) && LN() && !(await notifPermission(true))) {
+    cfg.review.on = false; cfg.tasks.on = false; cfg.clean.on = false; cfg.journal.on = false; cfg.morning.on = false; cfg.weekly.on = false;
+    $('#nt-weekly').checked = false; $('#nt-morning').checked = false; $('#nt-review').checked = false; $('#nt-tasks').checked = false; $('#nt-clean').checked = false; $('#nt-journal').checked = false;
     toast("⚠️ Autorise les notifications dans les réglages Android de l'app");
   }
   store.set(KEY.notif, cfg);
@@ -1299,7 +1420,7 @@ async function testNotif() {
 }
 
 function bindNotifs() {
-  ['#nt-review', '#nt-days', '#nt-next', '#nt-tasks', '#nt-clean', '#nt-clean-at', '#nt-journal', '#nt-journal-at', '#nt-morning', '#nt-morning-at', '#nt-persist', '#nt-stop', '#nt-snooze'].forEach(s => $(s).addEventListener('change', saveNotifUi));
+  ['#nt-review', '#nt-days', '#nt-next', '#nt-tasks', '#nt-clean', '#nt-clean-at', '#nt-journal', '#nt-journal-at', '#nt-morning', '#nt-morning-at', '#nt-persist', '#nt-stop', '#nt-snooze', '#nt-weekly', '#nt-weekly-day', '#nt-weekly-at'].forEach(s => $(s).addEventListener('change', saveNotifUi));
   $('#btn-nt-test').addEventListener('click', testNotif);
   const ln = LN();
   if (ln) {
@@ -1310,6 +1431,7 @@ function bindNotifs() {
 
 function openNotifTarget(extra, actionId) {
   if (extra.tab) switchTab(extra.tab);
+  if (extra.kind === 'weekly') { openReview(); return; }
   if (extra.kind === 'morning') openMorning();
   else if (actionId === 'open' && extra.kind === 'journal') openJournal();
 }
@@ -1423,6 +1545,7 @@ function renderHome(overdue, todays) {
   html += tile('jour', todays.length, "à faire aujourd'hui", false);
   if (modOn('daynotes')) html += tile('daynotes', dn.length, 'notes à trier', cleanupDue(dn));
   if (modOn('long')) html += tile('long', lt.length, 'long terme', false);
+  if (modOn('weekly')) html += `<button class="tile" data-review="1"><b>🧭</b><span>revue de la semaine<br>${lastReviewText()}</span></button>`;
   if (modOn('journal')) {
     html += tile('journal', morningComplete(te) ? '✅' : '☀️', morningComplete(te) ? 'check-up fait' : mDone(te) ? 'check-up à finir' : 'check-up du matin', morningDue());
     html += tile('journal', eveningComplete(te) ? '✅' : '🌙', eveningComplete(te) ? 'journal rempli' : jDone(te) ? 'journal à finir' : 'journal du soir', journalDue());
@@ -1677,11 +1800,11 @@ let mailItem = null;
 /** Libellé court d'une note : pour une note du jour au titre générique, le début du contenu. */
 function noteLabel(it, max = 40) {
   const c = String(it.contenu || '').trim();
-  return it.liste === 'jour' && c && it.titre === dailyTitle() ? c.split('\n')[0].slice(0, max) : it.titre;
+  return it.liste === 'jour' && c && it.titre === dailyTitle() ? plainChecklist(c.split('\n')[0]).slice(0, max) : it.titre;
 }
 
 const fillVars = (tpl, it) => String(tpl).replace(/\{(titre|contenu|dossier|date)\}/g, (_, k) => ({
-  titre: noteLabel(it, 80), contenu: it.contenu || '', dossier: it.gros_titre,
+  titre: noteLabel(it, 80), contenu: plainChecklist(it.contenu), dossier: it.gros_titre,
   date: it.echeance ? fmtDt(parseDt(it.echeance), false) : '',
 }[k] || ''));
 
@@ -1932,6 +2055,131 @@ function bindJournalMail() {
   });
 }
 
+// ---------- revue guidée de la semaine ----------
+const RV = { steps: [], si: 0, ii: 0, stats: {} };
+const RV_ACTIONS = {
+  overdue: [['done', '✓ Fait'], ['d1', '⏩ Demain'], ['mon', 'Lundi'], ['long', '📋 Long terme'], ['del', '🗑️']],
+  daynotes: [['d1', '📅 Demain'], ['mon', 'Lundi'], ['long', '📋 Long terme'], ['keep', '📝 Garder'], ['done', '✓ Fait'], ['del', '🗑️']],
+  long: [['d1', '📅 Demain'], ['mon', 'Lundi'], ['d7', '+7 jours'], ['done', '✓ Fait'], ['del', '🗑️']],
+};
+
+function rvBuild() {
+  const today = startOfDay(new Date());
+  const steps = [];
+  const overdue = activeTasks(state.items).filter(x => x.dt < today).map(x => x.it.id);
+  const dn = modOn('daynotes') ? dayNotes(state.items).map(it => it.id) : [];
+  const lt = modOn('long') ? longItems(state.items).map(it => it.id) : [];
+  if (overdue.length) steps.push({ key: 'overdue', title: '⚠️ En retard', ids: overdue });
+  if (dn.length) steps.push({ key: 'daynotes', title: '🗒️ Notes du jour à trier', ids: dn });
+  if (lt.length) steps.push({ key: 'long', title: '📋 Liste long terme', ids: lt });
+  return steps;
+}
+
+function openReview() {
+  RV.steps = rvBuild();
+  RV.si = 0; RV.ii = 0; RV.stats = {};
+  if (!$('#review-dialog').open) $('#review-dialog').showModal();
+  rvRender();
+}
+
+function rvCurrent() {
+  while (RV.si < RV.steps.length) {
+    const st = RV.steps[RV.si];
+    while (RV.ii < st.ids.length && !state.items.some(x => String(x.id) === String(st.ids[RV.ii]) && x.status === 'En cours')) RV.ii++;
+    if (RV.ii < st.ids.length) return state.items.find(x => String(x.id) === String(st.ids[RV.ii]));
+    RV.si++; RV.ii = 0;
+  }
+  return null;
+}
+
+function rvRender() {
+  const it = rvCurrent();
+  if (!it) return rvFinish();
+  const st = RV.steps[RV.si];
+  const dt = it.echeance ? parseDt(it.echeance) : null;
+  $('#rv-step').textContent = `${st.title}`;
+  $('#rv-prog').textContent = `étape ${RV.si + 1}/${RV.steps.length} · ${RV.ii + 1}/${st.ids.length}`;
+  const rel = relances(it);
+  $('#rv-body').innerHTML = `<div class="rv-card">
+    <div class="muted small">📁 ${esc(it.gros_titre)}${dt ? ` · 📅 ${esc(fmtDt(dt, it.google_type === DAY_TYPE))}` : ''}${rel ? ` · ⚠️ ${rel} report${rel > 1 ? 's' : ''}` : ''}</div>
+    <h3>${esc(it.titre)}${chkBadge(it)}</h3>
+    ${it.contenu ? `<p class="card-body">${esc(plainChecklist(it.contenu))}</p>` : ''}
+  </div>`;
+  $('#rv-actions').innerHTML = RV_ACTIONS[st.key].map(([k, label]) => `<button type="button" class="btn" data-rv="${k}">${label}</button>`).join('');
+  $('#rv-actions').hidden = false;
+  $('#rv-skip').hidden = false;
+  $('#rv-close').textContent = 'Quitter';
+}
+
+function rvPlan(id, kind) {
+  const u = uiCfg();
+  const today = startOfDay(new Date());
+  const day = kind === 'd1' ? addDays(today, 1) : kind === 'd7' ? addDays(today, 7) : addDays(today, ((1 - today.getDay() + 7) % 7) || 7);
+  const d = atTime(day, u.am);
+  patchItem(id, { echeance: `${ymd(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:00`, liste: '' }, '', false);
+}
+
+function rvAct(act) {
+  const it = rvCurrent();
+  if (!it) return;
+  const dated = it.type === 'Task' && it.echeance;
+  let key;
+  switch (act) {
+    case 'done': complete(it.id); key = 'faites'; break;
+    case 'd1': case 'mon': case 'd7':
+      if (dated && act !== 'd7') postpone(it.id, act); else rvPlan(it.id, act);
+      key = 'planifiées';
+      break;
+    case 'long': if (dated) toList(it.id); else moveTo(it.id, 'long', ''); key = 'en long terme'; break;
+    case 'keep': moveTo(it.id, '', ''); key = 'gardées en notes'; break;
+    case 'del':
+      if (!confirm(`Supprimer définitivement « ${it.titre} » ?`)) return;
+      removeItem(it, false);
+      key = 'supprimées';
+      break;
+    default: return;
+  }
+  RV.stats[key] = (RV.stats[key] || 0) + 1;
+  RV.ii++;
+  rvRender();
+}
+
+function rvFinish() {
+  const s = RV.stats;
+  const total = Object.keys(s).reduce((n, k) => n + s[k], 0);
+  $('#rv-step').textContent = '🎉 Revue terminée';
+  $('#rv-prog').textContent = '';
+  $('#rv-body').innerHTML = total
+    ? `<div class="rv-card"><p style="margin:0">${Object.keys(s).map(k => `<b>${s[k]}</b> ${k}`).join(' · ')}</p></div>`
+    : '<div class="rv-card"><p style="margin:0">Rien à revoir : tout est à jour. 👌</p></div>';
+  $('#rv-actions').hidden = true;
+  $('#rv-skip').hidden = true;
+  $('#rv-close').textContent = 'Terminer';
+  store.set(KEY.ui, Object.assign({}, store.get(KEY.ui, {}), { reviewDone: ymd(new Date()) }));
+  render();
+}
+
+function lastReviewText() {
+  const d = uiCfg().reviewDone;
+  if (!d) return "pas encore de revue faite";
+  const n = Math.round((startOfDay(new Date()) - startOfDay(parseDt(d))) / 86400000);
+  return n <= 0 ? "dernière revue : aujourd'hui" : `dernière revue : il y a ${n} jour${n > 1 ? 's' : ''}`;
+}
+
+const reviewBar = () => modOn('weekly')
+  ? `<div class="rv-bar"><button class="btn sm" data-review="1">🧭 Revue guidée de la semaine</button><span class="muted small">${lastReviewText()}</span></div>` : '';
+
+function bindReview() {
+  $('#rv-actions').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-rv]');
+    if (b) rvAct(b.dataset.rv);
+  });
+  $('#rv-skip').addEventListener('click', () => { RV.ii++; rvRender(); });
+  $('#rv-close').addEventListener('click', () => $('#review-dialog').close());
+  $('#main').addEventListener('click', ev => { if (ev.target.closest('[data-review]')) openReview(); });
+  $('#btn-review-now').addEventListener('click', () => { $('#settings-dialog').close(); openReview(); });
+}
+
 // ---------- recevoir un partage (menu « Partager » d'Android) ----------
 let pendingShared = null;
 
@@ -2015,7 +2263,8 @@ function bindKeys() {
     else if (k === '/') { ev.preventDefault(); $('#search').focus(); }
     else if (k === 'j' && modOn('journal')) { ev.preventDefault(); switchTab('journal'); openJournal(); }
     else if (k === 'r') { ev.preventDefault(); refresh(); }
-    else if (k === '?') toast('⌨️ N nouvelle · Q note rapide · / chercher · J journal · R actualiser · 1-9 onglets', undefined);
+    else if (k === 'v' && modOn('weekly')) { ev.preventDefault(); openReview(); }
+    else if (k === '?') toast('⌨️ N nouvelle · Q note rapide · / chercher · J journal · V revue · R actualiser · 1-9 onglets', undefined);
     else if (/^[1-9]$/.test(k)) {
       const b = $$('#tabs button').filter(x => !x.hidden)[+k - 1];
       if (b) b.click();
@@ -2029,6 +2278,7 @@ function handleDeepLink(url) {
   if (what === 'note') quickNoteFocus();
   else if (what === 'journal' && modOn('journal')) { switchTab('journal'); openJournal(); }
   else if (what === 'morning' && modOn('journal')) { switchTab('journal'); openMorning(); }
+  else if (what === 'review' && modOn('weekly')) openReview();
 }
 
 function bindDeepLinks() {
@@ -2186,6 +2436,8 @@ bindKeys();
 bindDeepLinks();
 bindReorder();
 bindShare();
+bindChecklist();
+bindReview();
 // Sur grand écran (bureau), l'app s'ouvre sur « Notes du jour ». Une notification (APK) choisit elle-même son onglet.
 {
   const u = uiCfg();

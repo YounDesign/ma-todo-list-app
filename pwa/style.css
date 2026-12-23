@@ -196,7 +196,7 @@ dialog.sheet {
 }
 dialog.sheet::backdrop { background: rgba(20, 18, 15, .45); }
 dialog.sheet > form, dialog.sheet { overflow: auto; }
-#item-form, #settings-dialog, #journal-form, #morning-form, #vac-form, #mailtpl-form, #mail-dialog { padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
+#item-form, #settings-dialog, #journal-form, #morning-form, #vac-form, #mailtpl-form, #mail-dialog, #review-pad { padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
 #item-form { display: grid; gap: 12px; }
 dialog h2 { margin: 0 0 4px; font-size: 1.2rem; }
 .grid2 { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; align-items: end; }
@@ -243,7 +243,7 @@ dialog h2 { margin: 0 0 4px; font-size: 1.2rem; }
   .fab { bottom: 28px; right: 28px; }
   .toast { bottom: 32px; }
   dialog.sheet { margin: auto; border-radius: 20px; max-height: 88vh; }
-  #item-form, #settings-dialog, #journal-form, #morning-form, #vac-form, #mailtpl-form, #mail-dialog { padding: 24px; }
+  #item-form, #settings-dialog, #journal-form, #morning-form, #vac-form, #mailtpl-form, #mail-dialog, #review-pad { padding: 24px; }
 }
 @media (max-width: 380px) {
   .grid2 { grid-template-columns: 1fr; }
@@ -333,3 +333,18 @@ a.btn, a.icon-btn { text-decoration: none; display: inline-flex; align-items: ce
 .vacbar .seg-mini { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .vacbar .seg-mini button { border: 0; background: var(--surface); padding: 6px 10px; font: inherit; font-size: .85rem; cursor: pointer; color: var(--ink); }
 .vacbar .seg-mini button.on { background: var(--accent); color: var(--accent-ink); }
+
+/* ---------- Checklists, revue guidée ---------- */
+.chk-list { display: grid; gap: 6px; }
+.chk { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.chk input { width: 20px; height: 20px; flex: none; margin-top: 1px; }
+.chk.done span { text-decoration: line-through; color: var(--muted); }
+.chk-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chk-prog { color: var(--muted); font-weight: 600; font-size: .8rem; }
+#review-pad { display: grid; gap: 12px; }
+.rv-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.rv-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.rv-card h3 { margin: 4px 0 6px; font-size: 1.15rem; }
+.rv-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rv-actions .btn { flex: 1 1 auto; padding: 10px 12px; }
+.rv-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }

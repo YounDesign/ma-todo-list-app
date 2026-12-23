@@ -1,7 +1,7 @@
 /* Service worker : l'app marche hors connexion, mais prend toujours la dernière version quand il y a du réseau.
  * Stratégie « réseau d'abord » (3,5 s max), puis cache. Les appels à l'API Google ne sont jamais mis en cache ici.
  */
-const VERSION = 'yd-v11';
+const VERSION = 'yd-v12';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
