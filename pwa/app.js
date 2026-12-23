@@ -138,7 +138,7 @@ function applyModules() {
   if (rl) rl.hidden = !modOn('recurring');
 }
 const SERVER_VERSION = 10;
-const APP_BUILD = 12; // numéro de cette version de l'app (affiché dans ⚙︎)
+const APP_BUILD = 13; // numéro de cette version de l'app (affiché dans ⚙︎)
 document.addEventListener('DOMContentLoaded', () => { const v = document.getElementById('brand-ver'); if (v) v.textContent = 'v' + APP_BUILD; }); // numéro attendu dans Code.gs (const VERSION)
 
 // ---------- stockage local (protégé : peut échouer en navigation privée) ----------
@@ -1218,7 +1218,7 @@ async function onLogin(ev) {
 
 
 // ---------- notifications de l'app (APK Android : notifications locales, sans serveur) ----------
-const NOTIF_DEFAULT = { review: { on: false, days: 7, next: '' }, tasks: { on: false }, clean: { on: false, at: '20:00' }, journal: { on: false, at: '21:00' }, morning: { on: false, at: '07:30' }, opts: { persist: true, stop: true, snooze: 30 }, weekly: { on: false, day: 0, at: '18:00' } };
+const NOTIF_DEFAULT = { review: { on: false, days: 7, next: '' }, tasks: { on: false }, clean: { on: false, at: '20:00' }, journal: { on: false, at: '21:00' }, morning: { on: false, at: '07:30' }, opts: { persist: true, stop: true, snooze: 30, text: 'texte' }, weekly: { on: false, day: 0, at: '18:00' } };
 function notifCfg() {
   const c = store.get(KEY.notif, {});
   return {
@@ -1252,6 +1252,29 @@ function scheduleNotifSync() {
   if (!LN()) return;
   clearTimeout(notifTimer);
   notifTimer = setTimeout(syncNotifications, 2500);
+}
+
+/** Première ligne non vide d'un texte (cases à cocher lisibles). */
+const firstTextLine = c => plainChecklist(String(c || '').trim()).split('\n').map(l => l.trim()).find(Boolean) || '';
+
+/** Libellé court d'une note dans une liste de notification : son texte (le titre sert au classement), sinon son titre. */
+function notifMain(it, max = 40) {
+  const mode = notifCfg().opts.text;
+  const txt = firstTextLine(it.contenu);
+  return (mode === 'titre' || !txt ? String(it.titre || '') : txt).slice(0, max);
+}
+
+/** Titre, corps et texte déplié d'une notification de tâche, selon le réglage « texte / titre / les deux ». */
+function taskNotifParts(it, dt) {
+  const mode = notifCfg().opts.text;
+  const icon = it.google_type === DAY_TYPE ? '📌 ' : '⏰ ';
+  const when = it.google_type === DAY_TYPE ? "Aujourd'hui" : `à ${pad(dt.getHours())}h${pad(dt.getMinutes())}`;
+  const lines = plainChecklist(String(it.contenu || '').trim()).split('\n').map(l => l.trim()).filter(Boolean);
+  const full = lines.join('\n').slice(0, 600);
+  const titre = String(it.titre || '');
+  if (mode === 'titre' || !lines.length) return { title: icon + titre, body: `📁 ${it.gros_titre} · ${when}`, big: `📁 ${it.gros_titre} · ${when}` };
+  if (mode === 'les deux') return { title: icon + titre, body: lines.join(' · ').slice(0, 160), big: `${full}\n\n🕒 ${when}` };
+  return { title: icon + lines[0].slice(0, 80), body: lines.slice(1).join(' · ').slice(0, 160) || `🕒 ${when}`, big: `${full}\n\n🕒 ${when}` };
 }
 
 /** Boutons des notifications : « Plus tard » (re-sonne dans N minutes) et « Ouvrir ». */
@@ -1290,7 +1313,7 @@ async function syncNotifications() {
       while (at <= now) at = addDays(at, n);
       if (localInput(at) !== cfg.review.next) { cfg.review.next = localInput(at); store.set(KEY.notif, cfg); }
       const notes = longItems(state.items);
-      const sample = notes.slice(0, 3).map(it => it.titre).join(', ');
+      const sample = notes.slice(0, 3).map(it => notifMain(it)).join(', ');
       const body = notes.length
         ? `${notes.length} élément${notes.length > 1 ? 's' : ''} en attente : ${sample}${notes.length > 3 ? '…' : ''}`
         : 'Un coup d\'œil à ta liste long terme ?';
@@ -1306,7 +1329,7 @@ async function syncNotifications() {
       if (dn.length) {
         out.push({
           id: 2000, title: '🧹 Ménage des notes du jour',
-          body: `${dn.length} note${dn.length > 1 ? 's' : ''} à trier : ${dn.slice(0, 3).map(it => noteLabel(it)).join(', ')}${dn.length > 3 ? '…' : ''}`,
+          body: `${dn.length} note${dn.length > 1 ? 's' : ''} à trier : ${dn.slice(0, 3).map(it => notifMain(it)).join(', ')}${dn.length > 3 ? '…' : ''}`,
           schedule: { on: { hour: hh || 0, minute: mm || 0 }, allowWhileIdle: true }, extra: { tab: 'daynotes', kind: 'clean' }, actionTypeId: 'yn-clean', channelId: 'yn-journal', ongoing: cfg.opts.persist, autoCancel: true,
         });
       } else {
@@ -1348,9 +1371,9 @@ async function syncNotifications() {
 
     if (cfg.tasks.on) {
       activeTasks(state.items).filter(x => x.dt > now).slice(0, 50).forEach((x, k) => {
+        const p = taskNotifParts(x.it, x.dt);
         out.push({
-          id: 1000 + k, title: (x.it.google_type === DAY_TYPE ? '📌 ' : '⏰ ') + x.it.titre,
-          body: `📁 ${x.it.gros_titre}` + (x.it.contenu ? '\n' + String(x.it.contenu).slice(0, 120) : ''),
+          id: 1000 + k, title: p.title, body: p.body, largeBody: p.big,
           schedule: { at: x.dt, allowWhileIdle: true }, extra: { tab: 'jour' },
         });
       });
@@ -1362,7 +1385,7 @@ async function syncNotifications() {
 function initNotifUi() {
   const native = !!LN();
   const cfg = notifCfg();
-  ['#nt-review', '#nt-days', '#nt-next', '#nt-clean', '#nt-morning', '#nt-journal', '#nt-weekly', '#nt-weekly-day', '#nt-weekly-at', '#nt-persist', '#nt-stop', '#nt-snooze', '#nt-tasks', '#btn-nt-test'].forEach(s => { $(s).disabled = !native; });
+  ['#nt-review', '#nt-days', '#nt-next', '#nt-clean', '#nt-morning', '#nt-journal', '#nt-weekly', '#nt-weekly-day', '#nt-weekly-at', '#nt-persist', '#nt-stop', '#nt-snooze', '#nt-text', '#nt-tasks', '#btn-nt-test'].forEach(s => { $(s).disabled = !native; });
   $('#nt-info').textContent = native
     ? 'Notifications locales : elles marchent même sans connexion, app fermée.'
     : "Les notifications sont disponibles dans l'app Android (APK). L'heure du ménage règle quand la bulle apparaît sur l'onglet.";
@@ -1374,6 +1397,7 @@ function initNotifUi() {
   $('#nt-persist').checked = cfg.opts.persist;
   $('#nt-stop').checked = cfg.opts.stop;
   $('#nt-snooze').value = String(cfg.opts.snooze);
+  $('#nt-text').value = cfg.opts.text;
   $('#nt-weekly').checked = cfg.weekly.on;
   $('#nt-weekly-day').value = String(cfg.weekly.day);
   $('#nt-weekly-at').value = cfg.weekly.at || '18:00';
@@ -1393,7 +1417,7 @@ async function saveNotifUi() {
     clean: { on: $('#nt-clean').checked, at: $('#nt-clean-at').value || '20:00' },
     journal: { on: $('#nt-journal').checked, at: $('#nt-journal-at').value || '21:00' },
     morning: { on: $('#nt-morning').checked, at: $('#nt-morning-at').value || '07:30' },
-    opts: { persist: $('#nt-persist').checked, stop: $('#nt-stop').checked, snooze: parseInt($('#nt-snooze').value, 10) || 30 },
+    opts: { persist: $('#nt-persist').checked, stop: $('#nt-stop').checked, snooze: parseInt($('#nt-snooze').value, 10) || 30, text: $('#nt-text').value || 'texte' },
     weekly: { on: $('#nt-weekly').checked, day: parseInt($('#nt-weekly-day').value, 10) || 0, at: $('#nt-weekly-at').value || '18:00' },
   };
   if ((cfg.review.on || cfg.tasks.on || cfg.clean.on || cfg.journal.on || cfg.morning.on || cfg.weekly.on) && LN() && !(await notifPermission(true))) {
@@ -1420,7 +1444,7 @@ async function testNotif() {
 }
 
 function bindNotifs() {
-  ['#nt-review', '#nt-days', '#nt-next', '#nt-tasks', '#nt-clean', '#nt-clean-at', '#nt-journal', '#nt-journal-at', '#nt-morning', '#nt-morning-at', '#nt-persist', '#nt-stop', '#nt-snooze', '#nt-weekly', '#nt-weekly-day', '#nt-weekly-at'].forEach(s => $(s).addEventListener('change', saveNotifUi));
+  ['#nt-review', '#nt-days', '#nt-next', '#nt-tasks', '#nt-clean', '#nt-clean-at', '#nt-journal', '#nt-journal-at', '#nt-morning', '#nt-morning-at', '#nt-persist', '#nt-stop', '#nt-snooze', '#nt-text', '#nt-weekly', '#nt-weekly-day', '#nt-weekly-at'].forEach(s => $(s).addEventListener('change', saveNotifUi));
   $('#btn-nt-test').addEventListener('click', testNotif);
   const ln = LN();
   if (ln) {
